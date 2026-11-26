@@ -26,6 +26,7 @@ class Topology:
         self.hosts = data["hosts"]                            # name -> {ip, mac, switch, port, role}
         self.host_link = data.get("host_link", {"bw_mbps": 100, "delay_ms": 0.5})
         self.raw_links = data["links"]
+        self.traffic = data.get("traffic", {})                # optional per-scenario traffic (T2+)
         self.dpid_to_sw = {v["dpid"]: k for k, v in self.switches.items()}
         self.ip_to_host = {h["ip"]: name for name, h in self.hosts.items()}
         # directed link table

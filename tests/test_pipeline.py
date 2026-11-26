@@ -97,3 +97,118 @@ def test_pipeline_reroutes_on_link_failure():
     topo.set_link_up("s2", "s6", False)
     st = {"flows": {"f": {"path": A}}}
     assert pipe.reroute_broken(st) == {"f": B}
+
+
+def test_detector_tolerates_legit_tcp_fluctuation():
+    """A legit host whose rate swings +-40 % (normal for TCP under congestion) must not be flagged."""
+    import random
+    rnd = random.Random(0)
+    det = Detector(load_variant("B5"))
+    flagged = False
+    for t in range(120):
+        st = _state(t, attack=False)
+        for s in st["sources"].values():
+            f = rnd.uniform(0.6, 1.4)
+            s["pkt_rate"] *= f
+            s["byte_rate"] *= f
+            s["pkt_per_flow"] *= f
+        out = det.update(st)
+        flagged |= any(v["suspect"] for v in out.values())
+    assert not flagged
+
+
+# ---------------- T2 (Abilene) ----------------
+T2 = Topology("topos/t2.yaml")
+
+
+def test_t2_topology_is_consistent():
+    assert len(T2.switches) == 11 and len(T2.raw_links) == 14 and len(T2.links) == 28
+    used = {}
+    for l in T2.raw_links:
+        for sw, port in ((l["a"], l["a_port"]), (l["b"], l["b_port"])):
+            assert (sw, port) not in used, f"port {port} used twice on {sw}"
+            used[(sw, port)] = True
+    for name, h in T2.hosts.items():
+        assert (h["switch"], h["port"]) not in used, f"{name} port collides on {h['switch']}"
+        used[(h["switch"], h["port"])] = True
+    g = T2.graph()
+    for name, h in T2.hosts.items():
+        if h["role"] in ("legit", "attacker"):
+            dst = T2.hosts[h["dst"]]
+            assert dst["role"] == "server"
+            assert paths.k_paths(g, h["switch"], dst["switch"], 3), f"{name} has no path"
+
+
+def test_t2_link_failure_keeps_everyone_connected():
+    u, v = T2.traffic["S8"]["fail_link"]
+    T2.set_link_up(u, v, False)
+    try:
+        g = T2.graph()
+        for name, h in T2.hosts.items():
+            if h["role"] == "legit":
+                p = paths.shortest_by_delay(g, h["switch"], T2.hosts[h["dst"]]["switch"])
+                assert f"{u}-{v}" not in T2.path_links(p)
+    finally:
+        T2.set_link_up(u, v, True)
+
+
+def _t2_flows(scenario):
+    flows = {}
+    g = T2.graph()
+    for f in T2.traffic[scenario]["flows"]:
+        h = T2.hosts[f["host"]]
+        p = paths.shortest_by_delay(g, h["switch"], T2.hosts[h["dst"]]["switch"])
+        for i in range(f["n"]):
+            flows[f"{f['host']}-{i}"] = {"src": h["ip"], "bps": f["rate_mbps"] * 1e6, "path": p}
+    return flows
+
+
+def _max_util(flows):
+    load = {}
+    for f in flows.values():
+        for lid in T2.path_links(f["path"]):
+            load[lid] = load.get(lid, 0.0) + f["bps"]
+    return max(load[l] / (T2.links[l]["cap_mbps"] * 1e6) for l in load)
+
+
+def test_t2_s2_overloads_shortest_paths_and_greedy_fixes_it():
+    cfg = load_variant("B2", {"topology": {"file": "topos/t2.yaml"}})
+    flows = _t2_flows("S2")
+    assert _max_util(flows) > 1.0, "S2 on T2 must overload the B0 (shortest) paths"
+    g = T2.graph()
+    cands = {k: paths.k_paths(g, f["path"][0], f["path"][-1], 3) for k, f in flows.items()}
+    ls = {lid: dict(l, bps=0.0, util=0.0, loss=0.0, q=1.0, age=0.1) for lid, l in T2.links.items()}
+    assign = optimizer.greedy(flows, cands, ls, {}, cfg)
+    moved = {k: dict(f, path=assign.get(k, f["path"])) for k, f in flows.items()}
+    assert _max_util(moved) <= 1.0, "a feasible assignment exists; greedy must find one"
+
+
+def test_scenarios_run_on_t1_and_t2():
+    from scenarios import SCENARIOS
+
+    class Fake:
+        def __init__(self, topo):
+            self.model, self.cfg = topo, load_variant("B5")
+            self.calls = []
+        def iperf(self, host, rate_mbps, **k): self.calls.append(("iperf", host, self.dst_of(host)))
+        def ping(self, host, **k): self.calls.append(("ping", host))
+        def attack(self, host, **k): self.calls.append(("attack", host, self.dst_of(host)))
+        def at(self, t, label, fn): self.calls.append(("at", label))
+        def dst_of(self, h): return self.model.hosts[h].get("dst", "srv")
+        def hosts(self, role): return [n for n, h in self.model.hosts.items() if h["role"] == role]
+
+    for topo, n_s2, fail in ((TOPO, 10, "link s2-s6 down"), (T2, 8, "link s7-s11 down")):
+        for s in ("S1", "S2", "S4", "S8"):
+            ctx = Fake(topo)
+            SCENARIOS[s](ctx)
+            assert any(c[0] == "iperf" for c in ctx.calls)
+            if s == "S2":
+                assert sum(c[0] == "iperf" for c in ctx.calls) == n_s2
+            if s == "S4":
+                assert [c[1] for c in ctx.calls if c[0] == "attack"] == ["a1", "a2"]
+            if s == "S8":
+                assert ("at", fail) in ctx.calls
+    # T2 traffic goes to each host's own server
+    ctx = Fake(T2)
+    SCENARIOS["S2"](ctx)
+    assert {c[2] for c in ctx.calls if c[0] == "iperf"} == {"srv1", "srv2", "srv3"}

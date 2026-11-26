@@ -45,6 +45,20 @@ Then one full run (about 2.5 min):
 ```bash
 sudo ./venv/bin/python run.py --scenario S2 --variant B0 --seed 1
 ```
+On the second topology, T2 (Abilene, 11 switches, paths that share links), add `--topo`:
+```bash
+sudo ./venv/bin/python -m topos.build --topo topos/t2.yaml --check      # all hosts ping
+sudo ./venv/bin/python run.py --topo topos/t2.yaml --scenario S2 --variant B4 --seed 1
+sudo TOPO=t2 ./run_all.sh                                                  # T2 campaign, 48 runs
+```
+Results go to `results/t2/...`. Each T2 host sends to its own server (`dst` in `topos/t2.yaml`), and the
+traffic of each scenario is written in the `traffic:` block of that file.
+
+To see each decision live (new flow, reroute, suspect, meter/drop), open a second terminal:
+```bash
+python3 tools/watch.py results/t1/S2/B0/seed1/controller.jsonl          # live
+python3 tools/watch.py results/t1/S2/B0/seed1/controller.jsonl --once   # after the run, with a summary
+```
 Results go to `results/t1/S2/B0/seed1/`. **Push that folder (or zip it) for the others: it is the first real replay log.**
 
 ## Daily workflow (who does what)
@@ -62,6 +76,7 @@ Results go to `results/t1/S2/B0/seed1/`. **Push that folder (or zip it) for the 
 config/default.yaml        every constant (nothing hard-coded); (S) = sensitivity analysis
 config/variants/*.yaml     B0, ECMP, B1..B6, B2-LP, B5-LGBM = which features are ON
 topos/t1.yaml              T1: switches, links, PORTS, hosts. Used by Mininet AND controller
+topos/t2.yaml              T2 (Abilene, 11 switches) + its per-scenario traffic block
 topos/build.py             builds Mininet from the YAML
 sdn_mp/telemetry.py        raw counters -> STATE dict            (M2)
 sdn_mp/paths.py            B0 shortest, ECMP hash, K paths       (M1)
@@ -78,6 +93,7 @@ sdn_mp/launch.py           starts the controller (replaces ryu-manager)
 scenarios/library.py       S1, S2, S4, S8 done; others TODO      (M4)
 run.py / run_all.sh        one run / full campaign               (M4)
 tools/replay.py            test the logic on a recorded log, no Mininet
+tools/watch.py             print the controller's decisions in plain words (live or after)
 tools/make_fake_log.py     synthetic log for day-1 testing
 analysis/plots.py          summary.csv + figures                 (M5)
 ml/README.md               LightGBM ablation steps               (M2)

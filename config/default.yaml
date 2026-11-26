@@ -72,6 +72,8 @@ detector:                # B3
   features: [pkt_rate, byte_rate, new_flows_rate, pkt_per_flow, src_diversity]
   zscore_warmup_s: 20    # learn "normal" during warm-up
   z_alert: 4.0           # z-score that maps to raw score 1.0
+  min_rel_spread: 0.3    # "normal" spread is at least 30 % of the median: TCP rates
+                         # fluctuate, a tiny warm-up spread would flag legit hosts
   ewma_tau_up_s: 2.0     # (S) fast rise
   ewma_tau_down_s: 15.0  # (S) slow decay  (τ_up < τ_down)
   alert_threshold: 0.6   # score above -> suspect

@@ -1,0 +1,79 @@
+# T2 - Abilene (Internet2 backbone, USA, 11 PoPs, 14 links). Realistic mesh where paths
+# SHARE links: moving a flow can congest another one (what T1 cannot show).
+# Capacities: real 10 Gbit/s scaled 1000:1 to 10 Mbit/s (all links equal, like the real one).
+# Delays: one-way fibre propagation ~ great-circle distance / 200 km/ms, rounded.
+# Port numbers are FIXED (generated in order); hosts use ports >= 10.
+#
+# Who talks to whom (dst = the server a host sends to):
+#   west -> east : h1 SEA, h2 SNV -> srv1 NYC   (shortest: DEN-KC-IND-CHI-NYC)
+#   south -> east: h3 LAX, h4 HOU -> srv2 WDC   (shortest: HOU-ATL-WDC)
+#   east -> west : h5 CHI, h6 ATL -> srv3 LAX   (shortest: IND-KC-DEN-SNV-LAX, the same corridor westbound)
+#   attackers    : a1 DEN, a2 KC -> srv1 NYC    (enter in the middle of the west->east route)
+name: T2
+switches:
+  s1: {dpid: 1, city: SEA}
+  s2: {dpid: 2, city: SNV}
+  s3: {dpid: 3, city: LAX}
+  s4: {dpid: 4, city: DEN}
+  s5: {dpid: 5, city: KC}
+  s6: {dpid: 6, city: HOU}
+  s7: {dpid: 7, city: CHI}
+  s8: {dpid: 8, city: IND}
+  s9: {dpid: 9, city: ATL}
+  s10: {dpid: 10, city: WDC}
+  s11: {dpid: 11, city: NYC}
+links:
+  - {a: s1, a_port: 1, b: s2, b_port: 1, bw_mbps: 10, delay_ms: 5.5}   # SEA-SNV
+  - {a: s1, a_port: 2, b: s4, b_port: 1, bw_mbps: 10, delay_ms: 8}   # SEA-DEN
+  - {a: s2, a_port: 2, b: s3, b_port: 1, bw_mbps: 10, delay_ms: 2.5}   # SNV-LAX
+  - {a: s2, a_port: 3, b: s4, b_port: 2, bw_mbps: 10, delay_ms: 7.5}   # SNV-DEN
+  - {a: s3, a_port: 2, b: s6, b_port: 1, bw_mbps: 10, delay_ms: 11}   # LAX-HOU
+  - {a: s4, a_port: 3, b: s5, b_port: 1, bw_mbps: 10, delay_ms: 4.5}   # DEN-KC
+  - {a: s5, a_port: 2, b: s6, b_port: 2, bw_mbps: 10, delay_ms: 5}   # KC-HOU
+  - {a: s5, a_port: 3, b: s8, b_port: 1, bw_mbps: 10, delay_ms: 3.5}   # KC-IND
+  - {a: s6, a_port: 3, b: s9, b_port: 1, bw_mbps: 10, delay_ms: 5.5}   # HOU-ATL
+  - {a: s8, a_port: 2, b: s7, b_port: 1, bw_mbps: 10, delay_ms: 1.5}   # IND-CHI
+  - {a: s8, a_port: 3, b: s9, b_port: 2, bw_mbps: 10, delay_ms: 3.5}   # IND-ATL
+  - {a: s7, a_port: 2, b: s11, b_port: 1, bw_mbps: 10, delay_ms: 5.5}   # CHI-NYC
+  - {a: s9, a_port: 3, b: s10, b_port: 1, bw_mbps: 10, delay_ms: 4.5}   # ATL-WDC
+  - {a: s11, a_port: 2, b: s10, b_port: 2, bw_mbps: 10, delay_ms: 1.5}   # NYC-WDC
+hosts:
+  h1:   {ip: 10.0.0.1,    mac: "00:00:00:00:00:01", switch: s1, port: 10, role: legit, dst: srv1}   # SEA
+  h2:   {ip: 10.0.0.2,    mac: "00:00:00:00:00:02", switch: s2, port: 10, role: legit, dst: srv1}   # SNV
+  h3:   {ip: 10.0.0.3,    mac: "00:00:00:00:00:03", switch: s3, port: 10, role: legit, dst: srv2}   # LAX
+  h4:   {ip: 10.0.0.4,    mac: "00:00:00:00:00:04", switch: s6, port: 10, role: legit, dst: srv2}   # HOU
+  h5:   {ip: 10.0.0.5,    mac: "00:00:00:00:00:05", switch: s7, port: 10, role: legit, dst: srv3}   # CHI
+  h6:   {ip: 10.0.0.6,    mac: "00:00:00:00:00:06", switch: s9, port: 10, role: legit, dst: srv3}   # ATL
+  a1:   {ip: 10.0.0.101,  mac: "00:00:00:00:01:01", switch: s4, port: 10, role: attacker, dst: srv1}   # DEN
+  a2:   {ip: 10.0.0.102,  mac: "00:00:00:00:01:02", switch: s5, port: 10, role: attacker, dst: srv1}   # KC
+  srv1: {ip: 10.0.0.201,  mac: "00:00:00:00:02:01", switch: s11, port: 10, role: server}   # NYC
+  srv2: {ip: 10.0.0.202,  mac: "00:00:00:00:02:02", switch: s10, port: 10, role: server}   # WDC
+  srv3: {ip: 10.0.0.203,  mac: "00:00:00:00:02:03", switch: s3, port: 11, role: server}   # LAX
+host_link: {bw_mbps: 100, delay_ms: 0.5}
+
+# Per-topology scenario settings, read by scenarios/library.py (T1 has none: it uses the
+# defaults written there). One entry = one iperf3 TCP flow group: n flows host -> its dst.
+# Capacity cut into the east (NYC + WDC) is CHI-NYC + ATL-WDC = 20 Mbit/s, so every load
+# below is FEASIBLE: a good router can carry it, a bad one cannot (S9 is the infeasible case).
+traffic:
+  S1:                       # 9 Mbit/s spread out, busiest link 3 Mbit/s: expect no reroute
+    ping: h1
+    flows: [{host: h1, n: 1, rate_mbps: 1.5}, {host: h2, n: 1, rate_mbps: 1.5},
+            {host: h3, n: 1, rate_mbps: 1.5}, {host: h4, n: 1, rate_mbps: 1.5},
+            {host: h5, n: 1, rate_mbps: 1.5}, {host: h6, n: 1, rate_mbps: 1.5}]
+  S2:                       # west->east 12 Mbit/s on a 10 Mbit/s shortest route; the only detour
+    ping: h1                # (IND-ATL-WDC-NYC) shares ATL-WDC with h3/h4: moving flows has a price
+    flows: [{host: h1, n: 2, rate_mbps: 3.0}, {host: h2, n: 2, rate_mbps: 3.0},
+            {host: h3, n: 1, rate_mbps: 2.0}, {host: h4, n: 1, rate_mbps: 2.0},
+            {host: h5, n: 1, rate_mbps: 2.6}, {host: h6, n: 1, rate_mbps: 2.6}]
+  S4:                       # legit 2 Mbit/s each + a1 (DEN), a2 (KC) flood srv1 from t0
+    ping: h1                # -> KC-IND-CHI-NYC carries 4 legit + 16 attack Mbit/s
+    flows: [{host: h1, n: 1, rate_mbps: 2.0}, {host: h2, n: 1, rate_mbps: 2.0},
+            {host: h3, n: 1, rate_mbps: 2.0}, {host: h4, n: 1, rate_mbps: 2.0},
+            {host: h5, n: 1, rate_mbps: 2.0}, {host: h6, n: 1, rate_mbps: 2.0}]
+  S8:                       # CHI-NYC goes down at t0+20: h1/h2 must detour via ATL-WDC-NYC
+    ping: h1
+    fail_link: [s7, s11]
+    flows: [{host: h1, n: 1, rate_mbps: 2.0}, {host: h2, n: 1, rate_mbps: 2.0},
+            {host: h3, n: 1, rate_mbps: 2.0}, {host: h4, n: 1, rate_mbps: 2.0},
+            {host: h5, n: 1, rate_mbps: 2.0}, {host: h6, n: 1, rate_mbps: 2.0}]

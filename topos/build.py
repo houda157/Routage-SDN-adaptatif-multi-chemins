@@ -2,6 +2,7 @@
 
     sudo python3 -m topos.build --check          # start T1, ping all hosts, stop
     sudo python3 -m topos.build --cli            # start T1 and open the Mininet CLI
+    sudo python3 -m topos.build --topo topos/t2.yaml --check   # same for T2 (Abilene)
 
 The controller must be running first (ryu-manager ... sdn_mp/app.py) unless --check.
 """

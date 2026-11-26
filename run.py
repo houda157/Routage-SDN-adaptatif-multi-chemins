@@ -38,8 +38,13 @@ class ScenarioContext:
         self.total = self.exp["warmup_s"] + self.exp["duration_s"]
         self.procs, self.events, self.files = [], [], []
         self.next_port = 5201
-        self.srv = net.get("srv")
-        self.srv_ip = model.hosts["srv"]["ip"]
+
+    def dst_of(self, host):
+        """Server a host talks to: its 'dst' in the topology YAML, else 'srv' (T1)."""
+        return self.model.hosts[host].get("dst", "srv")
+
+    def hosts(self, role):
+        return [n for n, h in self.model.hosts.items() if h["role"] == role]
 
     def _open(self, name):
         f = open(os.path.join(self.outdir, name), "w")
@@ -49,15 +54,17 @@ class ScenarioContext:
     def at(self, t, label, fn):
         self.events.append((t, label, fn))
 
-    def iperf(self, host, rate_mbps, udp=False, start=0.0, duration=None):
-        """One iperf3 flow host -> srv, with its own server port (iperf3 = 1 client per port)."""
+    def iperf(self, host, rate_mbps, udp=False, start=0.0, duration=None, dst=None):
+        """One iperf3 flow host -> its server, with its own server port (iperf3 = 1 client per port)."""
+        dst = dst or self.dst_of(host)
+        dst_ip = self.model.hosts[dst]["ip"]
         port = self.next_port
         self.next_port += 1
-        self.procs.append(self.srv.popen(["iperf3", "-s", "-1", "-p", str(port)]))
+        self.procs.append(self.net.get(dst).popen(["iperf3", "-s", "-1", "-p", str(port)]))
         jitter = self.rng.uniform(0, 2.0)
         dur = int(duration or (self.total - start - jitter - 1))
         rate = rate_mbps * self.rng.uniform(0.95, 1.05)
-        cmd = ["iperf3", "-c", self.srv_ip, "-p", str(port), "-t", str(dur), "-i", "1",
+        cmd = ["iperf3", "-c", dst_ip, "-p", str(port), "-t", str(dur), "-i", "1",
                "-b", f"{rate:.2f}M", "-J"] + (["-u"] if udp else [])
         out = self._open(f"iperf_{host}_{port}.json")
 
@@ -65,20 +72,22 @@ class ScenarioContext:
             self.procs.append(self.net.get(host).popen(cmd, stdout=out, stderr=subprocess.STDOUT))
         self.at(start + jitter, f"iperf {host}:{port} {rate:.1f}M", _go)
 
-    def ping(self, host, interval=0.2):
+    def ping(self, host, interval=0.2, dst=None):
+        dst_ip = self.model.hosts[dst or self.dst_of(host)]["ip"]
         out = self._open(f"ping_{host}.txt")
-        cmd = ["ping", "-D", "-i", str(interval), "-w", str(int(self.total) - 1), self.srv_ip]
+        cmd = ["ping", "-D", "-i", str(interval), "-w", str(int(self.total) - 1), dst_ip]
         self.at(0.5, f"ping {host}", lambda: self.procs.append(
             self.net.get(host).popen(cmd, stdout=out, stderr=subprocess.STDOUT)))
 
-    def attack(self, host, start, pps=1000, size=1000, keep_port=True, duration=None, dport=80):
-        """UDP flood with hping3 (inside Mininet only)."""
+    def attack(self, host, start, pps=1000, size=1000, keep_port=True, duration=None, dport=80, dst=None):
+        """UDP flood with hping3 (inside Mininet only), towards the attacker's dst server."""
+        dst_ip = self.model.hosts[dst or self.dst_of(host)]["ip"]
         dur = int(duration or (self.total - start))
         cmd = ["timeout", str(dur), "hping3", "--udp", "-p", str(dport), "-d", str(size),
                "-i", f"u{int(1e6 / pps)}", "-q"]
         if keep_port:
             cmd += ["-k", "-s", "40000"]
-        cmd.append(self.srv_ip)
+        cmd.append(dst_ip)
         self.at(start, f"attack {host} {pps}pps", lambda: self.procs.append(
             self.net.get(host).popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)))
 
