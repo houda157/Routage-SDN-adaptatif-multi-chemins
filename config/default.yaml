@@ -1,0 +1,112 @@
+# ============================================================
+# SDN adaptive multipath routing - central configuration
+# Rule: NO constant is hard-coded in a module. Every module
+# reads its section from this file. A variant file (configs/B4.yaml)
+# only overrides what changes. run.py copies the config used into
+# results/<run>/config.yaml so every result is reproducible.
+#
+# Values are STARTING POINTS. Tune them Fri/Sat on replay logs,
+# freeze them Sat 21:00. (S) = varied in the sensitivity analysis.
+# ============================================================
+
+controller:
+  variant: B0            # B0 | ECMP | B1 | B2 | B3 | B4 | B5 | B6 (set by config/variants/*.yaml)
+  delta_s: 1.0           # (S) stats polling period Δ, seconds
+  k_paths: 3             # (S) candidate paths per flow/class K
+  rho: 0.85              # (S) capacity margin ρ: usable = ρ·C_e
+  stale_after_s: 3.0     # data older than this -> keep current policy
+  max_decisions_per_s: 2 # protects the controller from recomputing too often
+
+openflow:
+  priority_default: 1    # table-miss / B0 base rules
+  priority_path: 10      # rules installed by the optimizer
+  priority_mitigation: 100  # drop/meter rules always win
+  idle_timeout_s: 10     # per-flow rules expire when unused
+  hard_timeout_s: 0      # 0 = never
+  flow_match: 5tuple     # 5tuple | ipv4_pair
+
+topology:                # T1 (link capacities are KNOWN, not measured)
+  file: topos/t1.yaml    # switches, links (with port numbers), hosts: single source of truth
+                         # used by BOTH the Mininet script and the controller
+
+# Which mechanisms are ON. Each config/variants/<V>.yaml overrides this block.
+features:
+  routing: static        # static (B0, nominal delay) | ecmp (hash over equal-hop paths) | dynamic (B1+)
+  reoptimize: false      # B2+: global re-assignment of existing flows every cycle
+  risk_in_cost: false    # B3+: link exposure r_e enters the cost
+  guard: false           # B4+: hysteresis, hold time, switch cost
+  mitigation: false      # B5+: limit/drop high-confidence sources at ingress
+  feedback: false        # B6: end-to-end feedback corrects the uncertainty term
+
+cost:                    # c_e = α·d + β·φ(u) + χ·ℓ + λ·ψ(r) + ζ·U
+  phi: phi3              # phi1 (linear) | phi2 (-ln(1-u)) | phi3 (exp)
+  phi2_eps: 0.01
+  phi3_u0: 0.70          # φ3 starts rising above 70 % utilisation
+  phi3_k: 5.0            # φ3 slope
+  alpha_delay: 1.0
+  beta_congestion: 2.0
+  chi_loss: 1.0
+  lambda_risk: 3.0
+  zeta_uncertainty: 0.5
+  delay_ref_ms: 20       # normalisation of d_e
+  loss_ref: 0.01         # normalisation of ℓ_e
+  psi: square            # ψ(r): linear | square
+  r_hard: 0.8            # links above this risk are forbidden for legit classes
+
+optimizer:
+  type: greedy           # greedy | lp   (ablation)
+  greedy_max_swaps: 10   # local improvement steps per cycle
+  lp_every_n_cycles: 5   # LP is slower: run it every N cycles
+  lp_time_limit_s: 0.5
+  unserved_penalty_w: 10.0   # ω, penalty for traffic that cannot be placed
+
+guard:                   # B4: stability
+  hysteresis_rel: 0.15   # (S) move a flow only if new cost is ≥15 % lower
+  hold_time_s: 10        # T_hold: min time a flow stays on its path
+  kappa1_per_mbit: 0.1   # switch cost per Mbit/s moved
+  kappa2_per_flowmod: 0.05   # switch cost per rule change
+  max_reroutes_per_cycle: 3
+
+detector:                # B3
+  type: ewma             # ewma | lgbm  (ablation)
+  features: [pkt_rate, byte_rate, new_flows_rate, pkt_per_flow, src_diversity]
+  zscore_warmup_s: 20    # learn "normal" during warm-up
+  z_alert: 4.0           # z-score that maps to raw score 1.0
+  ewma_tau_up_s: 2.0     # (S) fast rise
+  ewma_tau_down_s: 15.0  # (S) slow decay  (τ_up < τ_down)
+  alert_threshold: 0.6   # score above -> suspect
+  release_threshold: 0.3 # score below -> back to normal (hysteresis)
+  confirm_windows: 3     # consecutive windows before acting
+  cusum_nu: 0.5
+  cusum_h: 5.0
+  gating_q_min: 0.5      # below this data quality: observe only, no action
+  lgbm_model: ml/model.pkl
+  lgbm_trigger: 0.4      # stage-1 score that triggers the LightGBM stage
+
+control_risk:            # r_control (low-rate attack, S5)
+  packet_in_rate_thresh: 200   # Packet-In per second
+  new_flows_rate_thresh: 100   # new flows per second per source
+
+mitigation:              # B5
+  act_score: 0.9         # only high-confidence sources are limited
+  meter_rate_kbps: 1000  # rate limit before full drop
+  drop_after_s: 10       # still suspect after this -> drop
+  release_after_s: 30    # remove gradually when evidence disappears
+
+feedback:                # B6
+  probe_interval_s: 0.5
+  window_s: 5
+  mad_z_threshold: 3.5   # robust z-score for "degraded path"
+  agent_timeout_s: 3     # silent agent -> its data is ignored, never acted on
+
+logging:
+  results_dir: results
+  log_every_cycle: true
+  psutil_period_s: 1.0
+  log_state_every_cycle: true   # needed for offline replay (tools/replay.py)
+
+experiment:              # used by run.py, not by the controller
+  warmup_s: 20
+  duration_s: 100
+  event_t0_s: 40
+  seeds: [1, 2, 3]

@@ -1,0 +1,3 @@
+# B3: B2 + anomaly risk in the link cost.
+controller: {variant: B3}
+features: {routing: dynamic, reoptimize: true, risk_in_cost: true, guard: false, mitigation: false, feedback: false}

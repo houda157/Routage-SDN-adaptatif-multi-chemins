@@ -1,0 +1,32 @@
+# T1 - 6 switches, 3 disjoint paths between s1 (ingress) and s6 (server side).
+#   path A: s1-s2-s6        10 Mbit/s,  5 ms one-way   (shortest, what B0 uses)
+#   path B: s1-s3-s6        12 Mbit/s, 10 ms
+#   path C: s1-s4-s5-s6     16 Mbit/s, 21 ms
+# Port numbers are FIXED here so the controller knows them without LLDP.
+# Used by topos/build.py (Mininet) AND by the controller: single source of truth.
+name: T1
+switches:
+  s1: {dpid: 1}
+  s2: {dpid: 2}
+  s3: {dpid: 3}
+  s4: {dpid: 4}
+  s5: {dpid: 5}
+  s6: {dpid: 6}
+links:
+  - {a: s1, a_port: 1, b: s2, b_port: 1, bw_mbps: 10, delay_ms: 2.5}
+  - {a: s2, a_port: 2, b: s6, b_port: 1, bw_mbps: 10, delay_ms: 2.5}
+  - {a: s1, a_port: 2, b: s3, b_port: 1, bw_mbps: 12, delay_ms: 5}
+  - {a: s3, a_port: 2, b: s6, b_port: 2, bw_mbps: 12, delay_ms: 5}
+  - {a: s1, a_port: 3, b: s4, b_port: 1, bw_mbps: 16, delay_ms: 7}
+  - {a: s4, a_port: 2, b: s5, b_port: 1, bw_mbps: 16, delay_ms: 7}
+  - {a: s5, a_port: 2, b: s6, b_port: 3, bw_mbps: 16, delay_ms: 7}
+hosts:
+  h1:  {ip: 10.0.0.1,   mac: "00:00:00:00:00:01", switch: s1, port: 10, role: legit}
+  h2:  {ip: 10.0.0.2,   mac: "00:00:00:00:00:02", switch: s1, port: 11, role: legit}
+  h3:  {ip: 10.0.0.3,   mac: "00:00:00:00:00:03", switch: s1, port: 12, role: legit}
+  h4:  {ip: 10.0.0.4,   mac: "00:00:00:00:00:04", switch: s1, port: 13, role: legit}
+  a1:  {ip: 10.0.0.101, mac: "00:00:00:00:01:01", switch: s1, port: 14, role: attacker}
+  a2:  {ip: 10.0.0.102, mac: "00:00:00:00:01:02", switch: s1, port: 15, role: attacker}
+  srv: {ip: 10.0.0.200, mac: "00:00:00:00:02:00", switch: s6, port: 10, role: server}
+host_link: {bw_mbps: 100, delay_ms: 0.5}
+# For H5 (shared bottleneck), run with: --server-bw 20  (limits the srv access link)

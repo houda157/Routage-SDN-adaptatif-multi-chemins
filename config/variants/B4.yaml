@@ -1,0 +1,3 @@
+# B4: B3 + memory, gating and hysteresis (guard).
+controller: {variant: B4}
+features: {routing: dynamic, reoptimize: true, risk_in_cost: true, guard: true, mitigation: false, feedback: false}

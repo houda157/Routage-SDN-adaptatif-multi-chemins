@@ -1,0 +1,4 @@
+# Ablation: B2 with the LP min-max optimizer instead of greedy.
+controller: {variant: B2-LP}
+features: {routing: dynamic, reoptimize: true, risk_in_cost: false, guard: false, mitigation: false, feedback: false}
+optimizer: {type: lp}

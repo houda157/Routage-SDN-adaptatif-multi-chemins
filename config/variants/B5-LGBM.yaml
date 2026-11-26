@@ -1,0 +1,4 @@
+# Ablation: B5 with LightGBM as stage-2 detector.
+controller: {variant: B5-LGBM}
+features: {routing: dynamic, reoptimize: true, risk_in_cost: true, guard: true, mitigation: true, feedback: false}
+detector: {type: lgbm}

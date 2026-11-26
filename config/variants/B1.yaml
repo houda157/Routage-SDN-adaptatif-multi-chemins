@@ -1,0 +1,3 @@
+# B1: dynamic cost (delay + congestion), one path chosen when the flow arrives.
+controller: {variant: B1}
+features: {routing: dynamic, reoptimize: false, risk_in_cost: false, guard: false, mitigation: false, feedback: false}

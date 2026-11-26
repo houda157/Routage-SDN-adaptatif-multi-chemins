@@ -1,0 +1,98 @@
+"""Anomaly detector (owner: M3) - variant B3.
+
+Stage 1 (always): per-source z-scores against the warm-up baseline + CUSUM,
+                  mapped to a raw score in [0, 1].
+Stage 2 (optional, detector.type = lgbm): LightGBM model only for sources whose stage-1
+                  score passes lgbm_trigger (study section 28, cascade).
+Smoothing: EWMA with tau_up / tau_down. Asymmetric (memory) only when the guard is on (B4+);
+                  in B3 tau_down = tau_up, i.e. no memory, so the ablation measures memory.
+Gating: if data quality is below gating_q_min we OBSERVE ONLY: scores are frozen,
+                  never decayed by missing data (section 19).
+Output: {ip: {"raw", "score", "suspect", "confirmed"}}
+"""
+import math
+import os
+import pickle
+import statistics
+
+from .config import REPO
+
+
+class Detector:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.d = cfg["detector"]
+        self.cr = cfg["control_risk"]
+        self.memory = cfg["features"]["guard"]
+        self.t_start = None
+        self.warm = {}            # feature -> list of values seen during warm-up
+        self.base = None          # feature -> (median, scale)
+        self.smooth = {}          # ip -> smoothed score
+        self.cusum = {}           # ip -> S+
+        self.streak = {}          # ip -> consecutive suspect windows
+        self.model = self._load_model() if self.d["type"] == "lgbm" else None
+
+    def _load_model(self):
+        path = os.path.join(REPO, self.d["lgbm_model"])
+        if os.path.exists(path):
+            with open(path, "rb") as f:
+                return pickle.load(f)
+        return None   # TODO (M2/M3): model.pkl produced by ml/ notebook
+
+    def _features(self, src):
+        return {f: src[f] for f in self.d["features"] if f in src}
+
+    def update(self, state, quality=1.0):
+        t, dt = state["t"], state["dt"]
+        if self.t_start is None:
+            self.t_start = t
+        feats = {ip: self._features(s) for ip, s in state["sources"].items()}
+
+        # ---- warm-up: learn what normal looks like ----
+        if t - self.t_start < self.d["zscore_warmup_s"]:
+            for fv in feats.values():
+                for k, v in fv.items():
+                    self.warm.setdefault(k, []).append(v)
+            return {ip: {"raw": 0.0, "score": 0.0, "suspect": False, "confirmed": False} for ip in feats}
+        if self.base is None:
+            self.base = {}
+            for k, vals in self.warm.items():
+                med = statistics.median(vals) if vals else 0.0
+                mad = statistics.median([abs(v - med) for v in vals]) if vals else 0.0
+                self.base[k] = (med, 1.4826 * mad + 1e-6 + 0.05 * abs(med))
+
+        out = {}
+        for ip, fv in feats.items():
+            zs = [(v - self.base[k][0]) / self.base[k][1] for k, v in fv.items() if k in self.base]
+            zmax = max(zs) if zs else 0.0
+            raw = max(0.0, min(1.0, zmax / self.d["z_alert"]))
+            # CUSUM on the max z-score
+            S = max(0.0, self.cusum.get(ip, 0.0) + zmax - self.d["cusum_nu"])
+            self.cusum[ip] = S
+            if S > self.d["cusum_h"]:
+                raw = max(raw, 0.8)
+            # control-plane signal (low-rate attack): many new flows from one source
+            nf = state["sources"][ip].get("new_flows_rate", 0.0)
+            raw = max(raw, min(1.0, nf / self.cr["new_flows_rate_thresh"]))
+            # stage 2
+            if self.model is not None and raw >= self.d["lgbm_trigger"]:
+                try:
+                    x = [[fv.get(k, 0.0) for k in self.d["features"]]]
+                    raw = float(self.model.predict_proba(x)[0][1])
+                except Exception:
+                    pass
+            # smoothing + gating
+            prev = self.smooth.get(ip, 0.0)
+            if quality < self.d["gating_q_min"]:
+                sm = prev                      # observe only
+            else:
+                tau = self.d["ewma_tau_up_s"] if (raw > prev or not self.memory) else self.d["ewma_tau_down_s"]
+                g = 1.0 - math.exp(-dt / tau)
+                sm = (1 - g) * prev + g * raw
+            self.smooth[ip] = sm
+            suspect = sm >= self.d["alert_threshold"] or (
+                ip in self.streak and self.streak[ip] > 0 and sm > self.d["release_threshold"])
+            self.streak[ip] = self.streak.get(ip, 0) + 1 if suspect else 0
+            out[ip] = {"raw": raw, "score": sm, "suspect": suspect,
+                       "confirmed": self.streak[ip] >= self.d["confirm_windows"]}
+        return out
