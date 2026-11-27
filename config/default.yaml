@@ -24,6 +24,13 @@ openflow:
   idle_timeout_s: 10     # per-flow rules expire when unused
   hard_timeout_s: 0      # 0 = never
   flow_match: 5tuple     # 5tuple | ipv4_pair
+  verify_install: true   # Barrier after each install: logs "install" with its latency (ms)
+
+demand:                  # flow demand estimate (owner: M1), sdn_mp/demand.py
+  enabled: true          # B1+ use it through the optimizer; B0/ECMP ignore rates anyway
+  congested_util: 0.9    # a flow on a link above this is "squeezed": use its recent peak
+  settle_s: 3.0          # after a new rule / reroute counters restart: use the peak meanwhile
+  peak_half_life_s: 20.0 # the remembered peak halves every 20 s
 
 topology:                # T1 (link capacities are KNOWN, not measured)
   file: topos/t1.yaml    # switches, links (with port numbers), hosts: single source of truth
