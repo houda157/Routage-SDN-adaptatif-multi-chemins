@@ -58,6 +58,7 @@ optimizer:
   greedy_max_swaps: 10   # local improvement steps per cycle
   lp_every_n_cycles: 5   # LP is slower: run it every N cycles
   lp_time_limit_s: 0.5
+  lp_cost_weight: 0.01       # μ: path-cost tie-breaker next to min-max utilisation
   unserved_penalty_w: 10.0   # ω, penalty for traffic that cannot be placed
 
 guard:                   # B4: stability
