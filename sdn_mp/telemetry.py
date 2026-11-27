@@ -11,9 +11,10 @@ STATE (one per cycle, this is the frozen interface every module reads):
                        "bps","util","loss","q","age"}},
   "flows": {flowkey: {"src","dst","proto","sport","dport","path":[sw..],
                       "bps","pps","age","last_move"}},
-  "sources": {ip: {"byte_rate","pkt_rate","n_flows","new_flows_rate","pkt_per_flow"}},
+  "sources": {ip: {"byte_rate","pkt_rate","n_flows","new_flows_rate","pkt_per_flow",
+                   "src_diversity" (distinct destination ip:port of the source's flows)}},
   "control": {"packet_in_rate","flow_mod_rate"},
-  "feedback": {}   # filled by feedback.py (B6)
+  "feedback": {}   # filled by feedback.py (B6): {"src>dst": {rtt_p95_ms, loss, n, t, age, agent}}
 }
 """
 from collections import defaultdict
@@ -97,6 +98,7 @@ class Telemetry:
                                    "bps": bps, "util": util, "loss": loss, "q": q, "age": age}
 
         src_acc = defaultdict(lambda: {"byte_rate": 0.0, "pkt_rate": 0.0, "n_flows": 0})
+        src_dsts = defaultdict(set)         # src ip -> distinct (dst ip, dst port) it talks to
         for key, meta in flows_meta.items():
             prev, cur = self.flow_samples.get(key, [None, None])
             bps = pps = 0.0
@@ -112,11 +114,13 @@ class Telemetry:
             a["byte_rate"] += bps / 8.0
             a["pkt_rate"] += pps
             a["n_flows"] += 1
+            src_dsts[meta["src"]].add((meta.get("dst"), meta.get("dport")))
 
         for ip in set(src_acc) | set(self.new_flows):
             a = src_acc[ip]
             a["new_flows_rate"] = self.new_flows.get(ip, 0) / dt if dt > 0 else 0.0
             a["pkt_per_flow"] = a["pkt_rate"] / a["n_flows"] if a["n_flows"] else 0.0
+            a["src_diversity"] = float(len(src_dsts.get(ip, ())))
             state["sources"][ip] = dict(a)
 
         state["control"] = {"packet_in_rate": self.packet_in / dt if dt > 0 else 0.0,

@@ -10,7 +10,7 @@ What it does:
   4. runs the scenario: traffic, attacks, events, for warmup_s + duration_s
   5. stops everything, writes meta.json and a DONE flag (finished runs are skipped)
 
-Outputs per run: controller.jsonl, controller.out, iperf_<host>_<port>.json,
+Outputs per run: controller.jsonl, controller.out, iperf_<host>_<port>.json, feedback/<host>.jsonl,
                  ping_<host>.txt, meta.json, config.yaml
 """
 import argparse
@@ -37,6 +37,7 @@ class ScenarioContext:
         self.exp = cfg["experiment"]
         self.total = self.exp["warmup_s"] + self.exp["duration_s"]
         self.procs, self.events, self.files = [], [], []
+        self.agents = {}
         self.next_port = 5201
 
     def dst_of(self, host):
@@ -89,6 +90,22 @@ class ScenarioContext:
             cmd += ["-k", "-s", "40000"]
         cmd.append(dst_ip)
         self.at(start, f"attack {host} {pps}pps", lambda: self.procs.append(
+            self.net.get(host).popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)))
+
+    def agent(self, host, mode="ok", fault_start=0.0, fault_duration=1e9):
+        """End-to-end probe agent (B6 feedback) inside a host, see tools/probe_agent.py.
+        Started for EVERY variant, so all variants carry the same probe traffic."""
+        if host in self.agents:
+            return
+        fb = self.cfg["feedback"]
+        h = self.model.hosts[host]
+        cmd = [sys.executable, os.path.join(REPO, "tools", "probe_agent.py"), "--host", host,
+               "--src", h["ip"], "--dst", self.model.hosts[self.dst_of(host)]["ip"],
+               "--dir", os.path.join(self.outdir, "feedback"), "--interval", str(fb["probe_interval_s"]),
+               "--window", str(fb["window_s"]), "--mode", mode, "--fault-start", str(fault_start),
+               "--fault-duration", str(fault_duration), "--duration", str(self.total)]
+        self.agents[host] = mode
+        self.at(0.2, f"agent {host} {mode}", lambda: self.procs.append(
             self.net.get(host).popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)))
 
     def run_clock(self, log):
@@ -161,7 +178,7 @@ def main():
 
     subprocess.run(["mn", "-c"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     env = dict(os.environ, SDN_CONFIG=cfg_path, SDN_LOG=os.path.join(outdir, "controller.jsonl"),
-               PYTHONPATH=REPO)
+               SDN_FEEDBACK_DIR=os.path.join(outdir, "feedback"), PYTHONPATH=REPO)
     env.pop("SDN_VARIANT", None)
     ctl_out = open(os.path.join(outdir, "controller.out"), "w")
     ctl = subprocess.Popen([sys.executable, "-m", "sdn_mp.launch", "--config", cfg_path,
@@ -180,6 +197,8 @@ def main():
         rng = random.Random(a.seed)
         ctx = ScenarioContext(net, model, cfg, outdir, rng)
         SCENARIOS[a.scenario](ctx)
+        for h in ctx.hosts("legit"):          # probe agents (B6) on every legit host, all variants
+            ctx.agent(h)
         print(f"running {a.scenario} / {a.variant} / seed {a.seed} for {ctx.total:.0f}s ...")
         t_start = ctx.run_clock(events)
         ok = True

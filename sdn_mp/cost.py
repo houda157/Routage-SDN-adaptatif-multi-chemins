@@ -26,7 +26,7 @@ def link_cost(link, c, risk=0.0, util_override=None):
     u = link["util"] if util_override is None else util_override
     d_hat = link["delay_ms"] / c["delay_ref_ms"]
     l_hat = link.get("loss", 0.0) / c["loss_ref"]
-    U = 1.0 - link.get("q", 1.0)
+    U = max(1.0 - link.get("q", 1.0), link.get("fb_u", 0.0))   # fb_u: B6 end-to-end feedback
     return (c["alpha_delay"] * d_hat + c["beta_congestion"] * phi(u, c)
             + c["chi_loss"] * l_hat + c["lambda_risk"] * psi(risk, c)
             + c["zeta_uncertainty"] * U)

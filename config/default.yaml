@@ -95,11 +95,23 @@ mitigation:              # B5
   drop_after_s: 10       # still suspect after this -> drop
   release_after_s: 30    # remove gradually when evidence disappears
 
-feedback:                # B6
-  probe_interval_s: 0.5
-  window_s: 5
-  mad_z_threshold: 3.5   # robust z-score for "degraded path"
-  agent_timeout_s: 3     # silent agent -> its data is ignored, never acted on
+feedback:                # B6 (owner: M2): agents = tools/probe_agent.py, logic = sdn_mp/feedback.py
+  probe_interval_s: 0.5  # one ping every 0.5 s per agent
+  window_s: 5            # an agent reports RTT p50/p95 and loss every 5 s
+  agent_timeout_s: 12    # older report -> ignored, never acted on (2 windows + margin)
+  mad_z_threshold: 3.5   # robust z-score of (observed - predicted RTT) for "degraded path"
+  mad_floor_ms: 1.0      # MAD floor: a perfectly stable RTT does not make z explode
+  loss_threshold: 0.1    # or more than 10 % probe loss
+  min_history: 3         # healthy windows needed before judging a pair
+  history: 30            # residuals kept per pair
+  confirm_windows: 2     # consecutive degraded windows before acting
+  counter_util_max: 0.7  # if a path link is above 70 % in the COUNTERS, congestion already
+                         # explains the RTT: feedback adds nothing (no double counting)
+  min_agreeing_agents: 2 # agents that must agree on a link (majority of those crossing it)
+  min_rtt_ratio: 0.5     # RTT below half the propagation delay = implausible report
+  max_rtt_ms: 2000       # RTT above this = implausible report
+  u_step: 0.5            # fb_u added per degraded cycle (U_e = max(1 - q_e, fb_u))
+  u_decay: 0.05          # fb_u removed per healthy cycle (slow, like tau_down)
 
 logging:
   results_dir: results
