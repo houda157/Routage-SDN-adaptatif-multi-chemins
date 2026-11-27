@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Figures from results/ (owner: M5). Runs anywhere once results/ is copied over.
+"""Quick figures from results/ (owner: M5). Runs anywhere once results/ is copied over.
+For the report (all metrics, CI, H1-H6, figures 1-8) use analysis/report.py.
 
-    python analysis/plots.py                       # all figures into figures/
+    python analysis/plots.py                       # summary.csv + fig1 into figures/
     python analysis/plots.py --run results/t1/S4/B5/seed1   # time series of one run
 
 Fig 1  legit goodput per variant and scenario (mean, min-max over seeds)
@@ -88,16 +89,28 @@ def fig_goodput(rows, outdir):
 
 
 def fig_timeseries(run_dir, outdir):
-    meta = json.load(open(os.path.join(run_dir, "meta.json")))
+    """Fig 2: the 3 busiest links, the score of every attacker and of the busiest legit host,
+    reroutes (grey) and mitigation actions (red). Works on any topology."""
+    from analysis.metrics import load_run
+    meta, cfg, topo, roles, names = load_run(run_dir)
     t0 = meta["t_start"]
     ts, util, score, reroutes, mitig = [], defaultdict(list), defaultdict(list), [], []
-    for rec in read_jsonl(os.path.join(run_dir, "controller.jsonl")):
+    recs = list(read_jsonl(os.path.join(run_dir, "controller.jsonl")))
+    tot = defaultdict(float)
+    for rec in recs:
+        if rec["type"] == "cycle" and "state" in rec:
+            for lid, l in rec["state"]["links"].items():
+                tot[lid] += l["util"]
+    busiest = sorted(tot, key=lambda l: -tot[l])[:3]
+    legit = [ip for ip, r in roles.items() if r == "legit"]
+    watch = [ip for ip, r in roles.items() if r == "attacker"] + legit[:1]
+    for rec in recs:
         t = rec["t"] - t0
         if rec["type"] == "cycle" and "state" in rec:
             ts.append(t)
-            for lid in ("s1-s2", "s1-s3", "s1-s4"):
+            for lid in busiest:
                 util[lid].append(rec["state"]["links"][lid]["util"])
-            for ip in ("10.0.0.101", "10.0.0.1"):
+            for ip in watch:
                 score[ip].append(rec.get("info", {}).get("scores", {}).get(ip, {}).get("score", 0.0))
         elif rec["type"] == "reroute":
             reroutes.append(t)
@@ -109,7 +122,7 @@ def fig_timeseries(run_dir, outdir):
     a1.set_ylabel("Utilisation")
     a1.legend(fontsize=8)
     for ip, v in score.items():
-        a2.plot(ts, v, label=f"score {ip}")
+        a2.plot(ts, v, label=f"score {ip} ({roles[ip]})")
     for t in reroutes:
         a2.axvline(t, color="grey", alpha=0.2)
     for t, act in mitig:
@@ -120,9 +133,9 @@ def fig_timeseries(run_dir, outdir):
     a2.legend(fontsize=8)
     for ax in (a1, a2):
         ax.axvline(meta["event_t0_s"], color="black", linestyle=":")
-    fig.suptitle(f"{meta['scenario']} / {meta['variant']} / seed {meta['seed']}")
+    fig.suptitle(f"{meta['topo']} {meta['scenario']} / {meta['variant']} / seed {meta['seed']}")
     fig.tight_layout()
-    name = f"fig2_{meta['scenario']}_{meta['variant']}_s{meta['seed']}.png"
+    name = f"fig2_{meta['topo']}_{meta['scenario']}_{meta['variant']}_s{meta['seed']}.png"
     fig.savefig(os.path.join(outdir, name), dpi=200)
     plt.close(fig)
 

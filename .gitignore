@@ -6,3 +6,5 @@ figures/
 ml/data/
 *.pkl
 .pytest_cache/
+results_fake/
+figures_fake/

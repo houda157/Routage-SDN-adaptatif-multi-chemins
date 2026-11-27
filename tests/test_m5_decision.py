@@ -67,3 +67,29 @@ def test_assign_uses_lp_then_cache():
     cands = {k: [A, B, C] for k in flows}
     kinds = [optimizer.assign(flows, cands, _links(T1), {}, cfg)[1] for _ in range(6)]
     assert kinds[0] == "lp" and kinds[1] == "lp(cached)" and kinds[5] == "lp"
+
+
+def test_metrics_and_report_on_fake_runs(tmp_path):
+    import subprocess
+    out = tmp_path / "res"
+    subprocess.run([sys.executable, "tools/make_fake_run.py", "--out", str(out), "--variants", "B3", "B5",
+                    "--seeds", "1", "2"], check=True, cwd=os.path.dirname(os.path.dirname(__file__)),
+                   stdout=subprocess.DEVNULL)
+    from analysis import metrics, report
+    rows = metrics.all_runs(str(out))
+    assert len(rows) == 4
+    b5 = [r for r in rows if r["variant"] == "B5"][0]
+    assert 0 < b5["detect_delay_s"] < 5 and b5["mitigate_delay_s"] >= b5["detect_delay_s"]
+    assert b5["fp_mitigations"] == 0 and b5["recall"] > 0.9
+    assert b5["rtt_p95_ms"] > b5["rtt_p50_ms"] > 0
+    md = report.hypotheses(rows)
+    assert "H5" in md and "t1 S4" in md
+
+
+def test_parse_sets():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("run", os.path.join(os.path.dirname(os.path.dirname(__file__)), "run.py"))
+    run = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(run)
+    assert run.parse_sets(["guard.hysteresis_rel=0.3", "cost.phi=phi2"]) == \
+        {"guard": {"hysteresis_rel": 0.3}, "cost": {"phi": "phi2"}}

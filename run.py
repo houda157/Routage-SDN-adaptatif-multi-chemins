@@ -26,7 +26,23 @@ import time
 REPO = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, REPO)
 
-from sdn_mp.config import load_variant, save_config  # noqa: E402
+from sdn_mp.config import deep_merge, load_variant, save_config  # noqa: E402
+
+
+def parse_sets(items):
+    """["guard.hysteresis_rel=0.3", "cost.phi=phi2"] -> nested dict (values parsed as YAML)."""
+    import yaml
+    out = {}
+    for item in items:
+        key, _, val = item.partition("=")
+        if not key or not _:
+            raise SystemExit(f"--set needs KEY=VALUE, got {item!r}")
+        d = out
+        parts = key.split(".")
+        for p in parts[:-1]:
+            d = d.setdefault(p, {})
+        d[parts[-1]] = yaml.safe_load(val)
+    return out
 
 
 class ScenarioContext:
@@ -137,6 +153,9 @@ def main():
     ap.add_argument("--server-bw", type=float, default=None, help="shared bottleneck (H5)")
     ap.add_argument("--duration", type=float, default=None, help="override measurement duration")
     ap.add_argument("--force", action="store_true", help="rerun even if DONE exists")
+    ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                    help="override one constant, e.g. --set guard.hysteresis_rel=0.3 (repeatable)")
+    ap.add_argument("--tag", default="", help="name of this override set; results go to <variant>@<tag>")
     a = ap.parse_args()
     if os.geteuid() != 0:
         sys.exit("run with sudo")
@@ -148,9 +167,11 @@ def main():
     extra = {"topology": {"file": a.topo}}
     if a.duration:
         extra["experiment"] = {"duration_s": a.duration}
-    cfg = load_variant(a.variant, extra)
+    overrides = parse_sets(a.set)
+    cfg = load_variant(a.variant, deep_merge(extra, overrides))
     topo_name = os.path.splitext(os.path.basename(a.topo))[0]
-    outdir = os.path.join(REPO, a.out, topo_name, a.scenario, a.variant, f"seed{a.seed}")
+    vdir = f"{a.variant}@{a.tag}" if a.tag else a.variant
+    outdir = os.path.join(REPO, a.out, topo_name, a.scenario, vdir, f"seed{a.seed}")
     if os.path.exists(os.path.join(outdir, "DONE")) and not a.force:
         print(f"skip (done): {outdir}")
         return
@@ -198,7 +219,8 @@ def main():
     exp = cfg["experiment"]
     meta = {"scenario": a.scenario, "variant": a.variant, "seed": a.seed, "topo": topo_name,
             "t_start": t_start, "warmup_s": exp["warmup_s"], "duration_s": exp["duration_s"],
-            "event_t0_s": exp["event_t0_s"], "server_bw": a.server_bw, "events": events}
+            "event_t0_s": exp["event_t0_s"], "server_bw": a.server_bw, "events": events,
+            "tag": a.tag, "overrides": a.set}
     with open(os.path.join(outdir, "meta.json"), "w") as f:
         json.dump(meta, f, indent=2)
     if ok:
