@@ -1,4 +1,5 @@
-"""Scenario definitions. Friday: S1, S2, S4, S8. Saturday (TODO M4): S3, S5-S7, S9-S12.
+"""Scenario definitions (owner: M4): S1, S2, S3, S4, S8, S9, S12.
+S5-S7 are in security.py (M3), S10-S11 in endpoint.py (M2).
 
 Each scenario works on any topology:
   - T1 (no 'traffic' block in its YAML): the defaults written below (h1..h4 -> srv).
@@ -73,6 +74,48 @@ def s8_link_failure(ctx):
     ctx.at(t_fail, f"link {u}-{v} down", lambda: ctx.net.configLinkStatus(u, v, "down"))
 
 
+def _scaled(spec, factor):
+    return dict(spec, flows=[dict(f, rate_mbps=float(f["rate_mbps"]) * factor) for f in spec["flows"]])
+
+
+def s3_flash_crowd(ctx):
+    """Legit surge: on top of the light S1 traffic, at t0 every legit host opens 4 NEW short TCP
+    flows (1 Mbit/s, 15 s), spread over 5 s. Nothing malicious: every alert is a false positive.
+    Expect: B2+ spread the extra load (H1); the detector should NOT flag the hosts (FPR, table 34)."""
+    spec = _spec(ctx, "S1")
+    if spec:
+        _flows_from_spec(ctx, spec)
+    else:
+        for h in LEGIT:
+            ctx.iperf(h, rate_mbps=2.0)
+        ctx.ping("h1")
+    t0 = ctx.cfg["experiment"]["event_t0_s"]
+    for i, h in enumerate(ctx.hosts("legit")):
+        for j in range(4):
+            ctx.iperf(h, rate_mbps=1.0, start=t0 + (i * 4 + j) * 5.0 / (4 * len(ctx.hosts("legit"))), duration=15)
+
+
+def s9_saturated(ctx):
+    """Demand above what ALL paths can carry: the S2 traffic with every rate x 2
+    (T1: 20 flows x 2.6 = 52 Mbit/s > 38 Mbit/s over A+B+C). Nobody can serve it all.
+    Expect: safe behaviour, no oscillation (reroutes stay bounded), unserved traffic visible."""
+    spec = _spec(ctx, "S9") or (_scaled(_spec(ctx, "S2"), 2.0) if _spec(ctx, "S2") else None)
+    if spec:
+        return _flows_from_spec(ctx, spec)
+    for i in range(20):
+        ctx.iperf(LEGIT[i % 4], rate_mbps=2.6)
+    ctx.ping("h1")
+
+
+def s12_scale(ctx):
+    """Scale (H6): run on T3 (fat-tree k=4, 20 switches) and T3k6 (45 switches) with the
+    topology's S12 traffic; on T1/T2 it falls back to S2. Measure cycle p95, CPU, RSS, rules."""
+    spec = _spec(ctx, "S12") or _spec(ctx, "S2")
+    if spec:
+        return _flows_from_spec(ctx, spec)
+    return s2_congestion(ctx)
+
+
 def todo(name):
     def _f(ctx):
         raise NotImplementedError(f"scenario {name} not written yet (M4, Saturday)")
@@ -82,14 +125,14 @@ def todo(name):
 SCENARIOS = {
     "S1": s1_nominal,
     "S2": s2_congestion,
-    "S3": todo("S3 flash crowd"),
+    "S3": s3_flash_crowd,
     "S4": s4_flood,
     "S5": todo("S5 low-rate new-flow attack (hping3 without -k, or scapy)"),
     "S6": todo("S6 injected false positive"),
     "S7": todo("S7 short alerts / flapping"),
     "S8": s8_link_failure,
-    "S9": todo("S9 saturated network"),
+    "S9": s9_saturated,
     "S10": todo("S10 faulty feedback"),
     "S11": todo("S11 hidden QoS degradation (tc netem on a host)"),
-    "S12": todo("S12 scale on fat-tree"),
+    "S12": s12_scale,
 }

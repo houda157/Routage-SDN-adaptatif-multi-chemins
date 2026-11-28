@@ -10,7 +10,7 @@ What it does:
   4. runs the scenario: traffic, attacks, events, for warmup_s + duration_s
   5. stops everything, writes meta.json and a DONE flag (finished runs are skipped)
 
-Outputs per run: controller.jsonl, controller.out, iperf_<host>_<port>.json,
+Outputs per run: controller.jsonl, controller.out, iperf_<host>_<port>.json, feedback/<host>.jsonl,
                  ping_<host>.txt, meta.json, config.yaml
 """
 import argparse
@@ -26,7 +26,23 @@ import time
 REPO = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, REPO)
 
-from sdn_mp.config import load_variant, save_config  # noqa: E402
+from sdn_mp.config import deep_merge, load_variant, save_config  # noqa: E402
+
+
+def parse_sets(items):
+    """["guard.hysteresis_rel=0.3", "cost.phi=phi2"] -> nested dict (values parsed as YAML)."""
+    import yaml
+    out = {}
+    for item in items:
+        key, _, val = item.partition("=")
+        if not key or not _:
+            raise SystemExit(f"--set needs KEY=VALUE, got {item!r}")
+        d = out
+        parts = key.split(".")
+        for p in parts[:-1]:
+            d = d.setdefault(p, {})
+        d[parts[-1]] = yaml.safe_load(val)
+    return out
 
 
 class ScenarioContext:
@@ -37,6 +53,7 @@ class ScenarioContext:
         self.exp = cfg["experiment"]
         self.total = self.exp["warmup_s"] + self.exp["duration_s"]
         self.procs, self.events, self.files = [], [], []
+        self.agents = {}
         self.next_port = 5201
 
     def dst_of(self, host):
@@ -91,6 +108,22 @@ class ScenarioContext:
         self.at(start, f"attack {host} {pps}pps", lambda: self.procs.append(
             self.net.get(host).popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)))
 
+    def agent(self, host, mode="ok", fault_start=0.0, fault_duration=1e9):
+        """End-to-end probe agent (B6 feedback) inside a host, see tools/probe_agent.py.
+        Started for EVERY variant, so all variants carry the same probe traffic."""
+        if host in self.agents:
+            return
+        fb = self.cfg["feedback"]
+        h = self.model.hosts[host]
+        cmd = [sys.executable, os.path.join(REPO, "tools", "probe_agent.py"), "--host", host,
+               "--src", h["ip"], "--dst", self.model.hosts[self.dst_of(host)]["ip"],
+               "--dir", os.path.join(self.outdir, "feedback"), "--interval", str(fb["probe_interval_s"]),
+               "--window", str(fb["window_s"]), "--mode", mode, "--fault-start", str(fault_start),
+               "--fault-duration", str(fault_duration), "--duration", str(self.total)]
+        self.agents[host] = mode
+        self.at(0.2, f"agent {host} {mode}", lambda: self.procs.append(
+            self.net.get(host).popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)))
+
     def run_clock(self, log):
         t_start = time.time()
         for t, label, fn in sorted(self.events, key=lambda e: e[0]):
@@ -137,6 +170,9 @@ def main():
     ap.add_argument("--server-bw", type=float, default=None, help="shared bottleneck (H5)")
     ap.add_argument("--duration", type=float, default=None, help="override measurement duration")
     ap.add_argument("--force", action="store_true", help="rerun even if DONE exists")
+    ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                    help="override one constant, e.g. --set guard.hysteresis_rel=0.3 (repeatable)")
+    ap.add_argument("--tag", default="", help="name of this override set; results go to <variant>@<tag>")
     a = ap.parse_args()
     if os.geteuid() != 0:
         sys.exit("run with sudo")
@@ -148,9 +184,11 @@ def main():
     extra = {"topology": {"file": a.topo}}
     if a.duration:
         extra["experiment"] = {"duration_s": a.duration}
-    cfg = load_variant(a.variant, extra)
+    overrides = parse_sets(a.set)
+    cfg = load_variant(a.variant, deep_merge(extra, overrides))
     topo_name = os.path.splitext(os.path.basename(a.topo))[0]
-    outdir = os.path.join(REPO, a.out, topo_name, a.scenario, a.variant, f"seed{a.seed}")
+    vdir = f"{a.variant}@{a.tag}" if a.tag else a.variant
+    outdir = os.path.join(REPO, a.out, topo_name, a.scenario, vdir, f"seed{a.seed}")
     if os.path.exists(os.path.join(outdir, "DONE")) and not a.force:
         print(f"skip (done): {outdir}")
         return
@@ -161,7 +199,7 @@ def main():
 
     subprocess.run(["mn", "-c"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     env = dict(os.environ, SDN_CONFIG=cfg_path, SDN_LOG=os.path.join(outdir, "controller.jsonl"),
-               PYTHONPATH=REPO)
+               SDN_FEEDBACK_DIR=os.path.join(outdir, "feedback"), PYTHONPATH=REPO)
     env.pop("SDN_VARIANT", None)
     ctl_out = open(os.path.join(outdir, "controller.out"), "w")
     ctl = subprocess.Popen([sys.executable, "-m", "sdn_mp.launch", "--config", cfg_path,
@@ -180,6 +218,8 @@ def main():
         rng = random.Random(a.seed)
         ctx = ScenarioContext(net, model, cfg, outdir, rng)
         SCENARIOS[a.scenario](ctx)
+        for h in ctx.hosts("legit"):          # probe agents (B6) on every legit host, all variants
+            ctx.agent(h)
         print(f"running {a.scenario} / {a.variant} / seed {a.seed} for {ctx.total:.0f}s ...")
         t_start = ctx.run_clock(events)
         ok = True
@@ -198,7 +238,8 @@ def main():
     exp = cfg["experiment"]
     meta = {"scenario": a.scenario, "variant": a.variant, "seed": a.seed, "topo": topo_name,
             "t_start": t_start, "warmup_s": exp["warmup_s"], "duration_s": exp["duration_s"],
-            "event_t0_s": exp["event_t0_s"], "server_bw": a.server_bw, "events": events}
+            "event_t0_s": exp["event_t0_s"], "server_bw": a.server_bw, "events": events,
+            "tag": a.tag, "overrides": a.set}
     with open(os.path.join(outdir, "meta.json"), "w") as f:
         json.dump(meta, f, indent=2)
     if ok:

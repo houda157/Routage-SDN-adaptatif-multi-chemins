@@ -59,7 +59,8 @@ class Detector:
             for k, vals in self.warm.items():
                 med = statistics.median(vals) if vals else 0.0
                 mad = statistics.median([abs(v - med) for v in vals]) if vals else 0.0
-                self.base[k] = (med, 1.4826 * mad + 1e-6 + self.d["min_rel_spread"] * abs(med))
+                floor = self.d.get("min_abs_spread", {}).get(k, 0.0)
+                self.base[k] = (med, max(floor, 1.4826 * mad + 1e-6 + self.d["min_rel_spread"] * abs(med)))
 
         out = {}
         for ip, fv in feats.items():

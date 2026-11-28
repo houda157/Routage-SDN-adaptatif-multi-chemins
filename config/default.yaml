@@ -24,6 +24,13 @@ openflow:
   idle_timeout_s: 10     # per-flow rules expire when unused
   hard_timeout_s: 0      # 0 = never
   flow_match: 5tuple     # 5tuple | ipv4_pair
+  verify_install: true   # Barrier after each install: logs "install" with its latency (ms)
+
+demand:                  # flow demand estimate (owner: M1), sdn_mp/demand.py
+  enabled: true          # B1+ use it through the optimizer; B0/ECMP ignore rates anyway
+  congested_util: 0.9    # a flow on a link above this is "squeezed": use its recent peak
+  settle_s: 3.0          # after a new rule / reroute counters restart: use the peak meanwhile
+  peak_half_life_s: 20.0 # the remembered peak halves every 20 s
 
 topology:                # T1 (link capacities are KNOWN, not measured)
   file: topos/t1.yaml    # switches, links (with port numbers), hosts: single source of truth
@@ -58,6 +65,7 @@ optimizer:
   greedy_max_swaps: 10   # local improvement steps per cycle
   lp_every_n_cycles: 5   # LP is slower: run it every N cycles
   lp_time_limit_s: 0.5
+  lp_cost_weight: 0.01       # μ: path-cost tie-breaker next to min-max utilisation
   unserved_penalty_w: 10.0   # ω, penalty for traffic that cannot be placed
 
 guard:                   # B4: stability
@@ -74,6 +82,12 @@ detector:                # B3
   z_alert: 4.0           # z-score that maps to raw score 1.0
   min_rel_spread: 0.3    # "normal" spread is at least 30 % of the median: TCP rates
                          # fluctuate, a tiny warm-up spread would flag legit hosts
+  min_abs_spread:        # and never below these absolute values: a feature that is always 0
+    new_flows_rate: 5.0  # in warm-up (new flows/s) would otherwise turn ONE new legit flow
+    pkt_rate: 20.0       # into z = 10^6
+    byte_rate: 20000.0
+    pkt_per_flow: 20.0
+    src_diversity: 2.0
   ewma_tau_up_s: 2.0     # (S) fast rise
   ewma_tau_down_s: 15.0  # (S) slow decay  (τ_up < τ_down)
   alert_threshold: 0.6   # score above -> suspect
@@ -89,17 +103,33 @@ control_risk:            # r_control (low-rate attack, S5)
   packet_in_rate_thresh: 200   # Packet-In per second
   new_flows_rate_thresh: 100   # new flows per second per source
 
+security:                # B3+ (owner: M3)
+  pin_suspect_flows: true  # flows of a SUSPECT source stay on their path: rerouting an attack
+                           # only spreads it (section 25); legit flows move away instead
+
 mitigation:              # B5
   act_score: 0.9         # only high-confidence sources are limited
   meter_rate_kbps: 1000  # rate limit before full drop
   drop_after_s: 10       # still suspect after this -> drop
   release_after_s: 30    # remove gradually when evidence disappears
 
-feedback:                # B6
-  probe_interval_s: 0.5
-  window_s: 5
-  mad_z_threshold: 3.5   # robust z-score for "degraded path"
-  agent_timeout_s: 3     # silent agent -> its data is ignored, never acted on
+feedback:                # B6 (owner: M2): agents = tools/probe_agent.py, logic = sdn_mp/feedback.py
+  probe_interval_s: 0.5  # one ping every 0.5 s per agent
+  window_s: 5            # an agent reports RTT p50/p95 and loss every 5 s
+  agent_timeout_s: 12    # older report -> ignored, never acted on (2 windows + margin)
+  mad_z_threshold: 3.5   # robust z-score of (observed - predicted RTT) for "degraded path"
+  mad_floor_ms: 1.0      # MAD floor: a perfectly stable RTT does not make z explode
+  loss_threshold: 0.1    # or more than 10 % probe loss
+  min_history: 3         # healthy windows needed before judging a pair
+  history: 30            # residuals kept per pair
+  confirm_windows: 2     # consecutive degraded windows before acting
+  counter_util_max: 0.7  # if a path link is above 70 % in the COUNTERS, congestion already
+                         # explains the RTT: feedback adds nothing (no double counting)
+  min_agreeing_agents: 2 # agents that must agree on a link (majority of those crossing it)
+  min_rtt_ratio: 0.5     # RTT below half the propagation delay = implausible report
+  max_rtt_ms: 2000       # RTT above this = implausible report
+  u_step: 0.5            # fb_u added per degraded cycle (U_e = max(1 - q_e, fb_u))
+  u_decay: 0.05          # fb_u removed per healthy cycle (slow, like tau_down)
 
 logging:
   results_dir: results

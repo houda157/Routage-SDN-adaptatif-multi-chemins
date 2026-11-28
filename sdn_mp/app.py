@@ -27,6 +27,7 @@ import psutil
 from sdn_mp.compat import (CONFIG_DISPATCHER, DEAD_DISPATCHER, MAIN_DISPATCHER, BaseApp,
                            ether_types, ethernet, hub, ipv4, ofp_event, ofproto_v1_3, packet,
                            set_ev_cls, tcp, udp)
+from sdn_mp import demand
 from sdn_mp.config import load_config, variant_file
 from sdn_mp.logger import JsonlLogger
 from sdn_mp.pipeline import Pipeline
@@ -55,6 +56,9 @@ class SdnMultipath(BaseApp):
         self.flows = {}            # key -> {src,dst,proto,sport,dport,path,since,last_move,cookie,fields}
         self.cookie_to_key = {}
         self.meters = set()        # (sw, meter_id) already created
+        self.barriers = {}         # (dpid, xid) -> pending install confirmation
+        self.install_ms = []       # install latencies confirmed since the last cycle
+        self.demand_mem = {}       # sdn_mp.demand peak rates
         self.proc = psutil.Process()
         self.proc.cpu_percent(None)
         self.log.write("start", variant=self.cfg["controller"]["variant"],
@@ -197,6 +201,33 @@ class SdnMultipath(BaseApp):
             if dp is not None:
                 self._del_flow_strict(dp, TABLE_PATH, self.of["priority_path"],
                                       dp.ofproto_parser.OFPMatch(**f["fields"]), f["cookie"])
+        if self.of.get("verify_install", True):
+            self._barrier(key, set(path) | set(old_path or []), "reroute" if old_path else "new")
+
+    # ----- install confirmation: a Barrier per touched switch; when every reply is back, the
+    #       rules are in the switches. Logged as "install" with the latency (control metric).
+    def _barrier(self, key, switches, kind):
+        job = {"flow": key, "kind": kind, "t0": time.time(), "left": set()}
+        for sw in switches:
+            dp = self.dps.get(sw)
+            if dp is None:
+                continue
+            req = dp.ofproto_parser.OFPBarrierRequest(dp)
+            dp.send_msg(req)
+            self.barriers[(dp.id, req.xid)] = job
+            job["left"].add((dp.id, req.xid))
+
+    @set_ev_cls(ofp_event.EventOFPBarrierReply, MAIN_DISPATCHER)
+    def barrier_reply(self, ev):
+        k = (ev.msg.datapath.id, ev.msg.xid)
+        job = self.barriers.pop(k, None)
+        if job is None:
+            return
+        job["left"].discard(k)
+        if not job["left"]:
+            ms = (time.time() - job["t0"]) * 1000
+            self.install_ms.append(ms)
+            self.log.write("install", flow=job["flow"], kind=job["kind"], ms=round(ms, 2))
 
     def _reroute(self, key, new_path, reason):
         f = self.flows.get(key)
@@ -310,11 +341,22 @@ class SdnMultipath(BaseApp):
         self.log.write("error", msg="ofp_error", type=m.type, code=m.code,
                        sw=self.topo.dpid_to_sw.get(m.datapath.id))
 
+    def _rule_count(self):
+        """Rules the controller has installed: per-flow path rules + mitigation rules
+        (+ 5 base rules per switch). Flow-table size is a cost of per-flow routing (H6, S5)."""
+        return sum(len(f["path"]) for f in self.flows.values()) + len(self.meters) + 5 * len(self.dps)
+
     # ================= one control cycle =================
     def _cycle(self):
         t = time.time()
         c0 = time.perf_counter()
         state = self.telemetry.build_state(t, self._flows_meta(t))
+        state = demand.estimate(state, self.demand_mem, self.cfg)
+        for k, job in list(self.barriers.items()):        # switch gone: forget its barriers
+            if t - job["t0"] > 5.0:
+                self.barriers.pop(k, None)
+                if not any(j is job for j in self.barriers.values()):
+                    self.log.write("error", msg="install not confirmed after 5 s", flow=job["flow"])
         dec = self.pipeline.step(state)
         for key, new in dec["changes"].items():
             self._reroute(key, new, "optimizer")
@@ -324,7 +366,9 @@ class SdnMultipath(BaseApp):
                "info": dec["info"], "timings": dec["timings"],
                "cycle_s": time.perf_counter() - c0,
                "cpu": self.proc.cpu_percent(None), "rss_mb": self.proc.memory_info().rss / 2**20,
-               "n_flows": len(self.flows)}
+               "n_flows": len(self.flows), "n_rules": self._rule_count(),
+               "install_ms": self.install_ms, "pending_barriers": len(self.barriers)}
+        self.install_ms = []
         if self.cfg["logging"].get("log_state_every_cycle", True):
             rec["state"] = state
         self.log.write("cycle", **rec)

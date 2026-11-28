@@ -1,13 +1,38 @@
-# ML ablation (owner: M2, then M3 plugs it in)
+# ML ablation: LightGBM stage-2 detector (owner: M2)
 
-Runs on Colab or Windows, no Mininet needed.
+Runs on Windows / WSL / Colab, no Mininet needed. Variant **B5-LGBM** = B5 with this model as
+stage 2 (it only runs for sources whose stage-1 score passes `detector.lgbm_trigger`).
 
-1. Download a subset of CIC-DDoS2019 (1-2 days of CSVs) into `ml/data/` (git-ignored).
-2. Keep ONLY features the controller can compute from OpenFlow stats, with the same
-   names as `config/default.yaml -> detector.features`:
-   pkt_rate, byte_rate, new_flows_rate, pkt_per_flow (+ src_diversity if you add it).
-3. Split by attack day / attack type, never random rows (study section 9: leakage).
-4. Train LightGBM, report precision, recall, FPR, PR-AUC, Brier, inference time, model size.
-5. Test on InSDN as out-of-domain.
-6. Save `ml/model.pkl` (pickle of a model with predict_proba). `detector.py` loads it when
-   `detector.type: lgbm` (variant B5-LGBM). Feature order = `detector.features`.
+## 1. Our own labelled data (the training set)
+```bash
+python ml/export_dataset.py                 # results/ -> ml/data/local.csv
+```
+One row per source and per second, with exactly the controller's features
+(`detector.features`: pkt_rate, byte_rate, new_flows_rate, pkt_per_flow, src_diversity).
+Label = attacker AND attack running. It needs runs with attacks: S4, S5, S6, S7 (B5 or B4).
+
+## 2. Train and evaluate
+```bash
+python ml/train.py                          # holdout = S7 (pulsing attack never seen in training)
+python ml/train.py --split seed             # or: train seeds 1-2, test seed 3
+```
+Writes `ml/model.pkl` (git-ignored) and `ml/model_card.json`: precision, recall, FPR, PR-AUC,
+Brier, ECE, inference time per row, model size, feature importance. Never split random rows:
+consecutive seconds of the same run would leak (study section 9).
+
+## 3. Out-of-domain test on real public data
+Download one or two CSV days (they are large, keep them in `ml/data/`, git-ignored):
+- InSDN (2020, SDN testbed): https://aseados.ucd-cs.ie/insdn-datasets-published/
+- CIC-DDoS2019: https://www.unb.ca/cic/datasets/ddos-2019.html
+```bash
+python ml/convert_public.py ml/data/insdn/*.csv --out ml/data/insdn_features.csv
+python ml/train.py --test-public ml/data/insdn_features.csv
+```
+`convert_public.py` turns per-flow CICFlowMeter rows into OUR per-source, per-second features.
+It is an approximation (flows spread over their duration), so public data is used to TEST the
+model, not to train it. Report both numbers: in-domain (S7 holdout) and out-of-domain.
+
+## 4. Use it in a run
+Copy `ml/model.pkl` to the Linux machine (same path), then
+`sudo ./venv/bin/python run.py --scenario S4 --variant B5-LGBM --seed 1`.
+Without `ml/model.pkl`, B5-LGBM behaves exactly like B5: check that the file is there.

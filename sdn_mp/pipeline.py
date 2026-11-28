@@ -21,6 +21,7 @@ class Pipeline:
         self.mem = {}
         self.last_costs = {}
         self.last_risk = {}
+        self.last_scores = {}
 
     # ----- path for a NEW flow (called from Packet-In) -----
     def new_flow_path(self, key, src_sw, dst_sw, state=None):
@@ -33,6 +34,9 @@ class Pipeline:
         if mode == "ecmp":
             return paths.ecmp_choice(g, src_sw, dst_sw, key)
         # dynamic (B1+): cheapest of K candidates under current costs
+        if self._pinned(key.split(">")[0]):
+            # suspect source: keep it on its nominal path, never spread it (study section 25)
+            return paths.shortest_by_delay(g, src_sw, dst_sw)
         forbidden = self._forbidden()
         cands = paths.k_paths(g, src_sw, dst_sw, self.cfg["controller"]["k_paths"], forbidden) \
             or paths.k_paths(g, src_sw, dst_sw, self.cfg["controller"]["k_paths"])
@@ -41,6 +45,14 @@ class Pipeline:
         if not self.last_costs:
             return cands[0]
         return min(cands, key=lambda p: cost.path_cost(self.topo.path_links(p), self.last_costs))
+
+    def _pinned(self, src_ip):
+        """B3+: flows of a SUSPECT source are not moved by the optimizer. Rerouting an
+        attack only spreads it onto the healthy paths (study section 25); the legit flows
+        move away from it instead, and mitigation (B5) deals with the source itself."""
+        if not (self.f["risk_in_cost"] and self.cfg["security"]["pin_suspect_flows"]):
+            return False
+        return bool(self.last_scores.get(src_ip, {}).get("suspect"))
 
     def _forbidden(self):
         if not self.f["risk_in_cost"]:
@@ -74,6 +86,7 @@ class Pipeline:
         scores = self.detector.update(state, quality) if (self.f["risk_in_cost"] or self.f["mitigation"]) else {}
         link_risk = risk.link_exposure(state, scores) if self.f["risk_in_cost"] else {}
         self.last_risk = link_risk
+        self.last_scores = scores
         timings["detect"] = time.perf_counter() - t1
 
         t2 = time.perf_counter()
@@ -91,6 +104,9 @@ class Pipeline:
             for key, fl in state["flows"].items():
                 p = fl.get("path") or []
                 if len(p) < 2:
+                    continue
+                if self._pinned(fl.get("src")):
+                    cands[key] = [p]       # only its current path: counted as load, never moved
                     continue
                 cands[key] = paths.k_paths(g, p[0], p[-1], k, forbidden) or paths.k_paths(g, p[0], p[-1], k)
             proposed, opt_kind = optimizer.assign(state["flows"], cands, state["links"], link_risk, self.cfg)
