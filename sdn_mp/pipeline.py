@@ -113,6 +113,7 @@ class Pipeline:
             moves = guard.filter_moves(proposed, state["flows"], costs, state["t"], self.mem, self.cfg)
             for key in moves:
                 self.mem.setdefault("last_move", {})[key] = state["t"]
+                self.mem.setdefault("prev_path", {})[key] = list(state["flows"][key].get("path") or [])
             changes.update({k_: v for k_, v in moves.items() if k_ not in changes})
         timings["optimize"] = time.perf_counter() - t3
 

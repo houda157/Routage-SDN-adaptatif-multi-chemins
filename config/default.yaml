@@ -71,6 +71,8 @@ optimizer:
 guard:                   # B4: stability
   hysteresis_rel: 0.15   # (S) move a flow only if new cost is ≥15 % lower
   hold_time_s: 10        # T_hold: min time a flow stays on its path
+  min_return_s: 30       # a flow moved less than this ago never goes back to the path it left
+                         # (S1 B6 ping-pong: moved away at util ~0.82, back at ~0.43)
   kappa1_per_mbit: 0.1   # switch cost per Mbit/s moved
   kappa2_per_flowmod: 0.05   # switch cost per rule change
   max_reroutes_per_cycle: 3

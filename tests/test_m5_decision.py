@@ -135,3 +135,34 @@ def test_phi3_does_not_overflow_on_a_huge_utilisation():
     assert cost.phi(0.95, c) == math.exp(c["phi3_k"] * (0.95 - c["phi3_u0"])) - 1.0   # unchanged below the clamp
     link = {"util": 1e6, "delay_ms": 2.5, "loss": 0.0, "q": 1.0}
     assert math.isfinite(cost.link_cost(link, c))
+
+
+def test_guard_blocks_return_to_the_path_just_left():
+    """after-run S1 B6: flows bounced s1-s2-s6 <-> s1-s3-s6 every ~10 s (right after hold_time)."""
+    from sdn_mp import guard
+    cfg = load_variant("B4")
+    assert cfg["guard"]["min_return_s"] == 30
+    flows = {"f": {"bps": 5e6, "path": B}}
+    costs = {l: 1.0 for l in T1.links}
+    costs["s1-s3"] = costs["s3-s6"] = 10.0                 # B is now expensive, A looks better
+    mem = {"last_move": {"f": 100.0}, "prev_path": {"f": list(A)}}  # f left A for B at t=100
+    assert guard.filter_moves({"f": A}, flows, costs, 115.0, mem, cfg) == {}         # back to A: blocked
+    assert guard.filter_moves({"f": C}, flows, costs, 115.0, mem, cfg) == {"f": C}   # another path: ok
+    assert guard.filter_moves({"f": A}, flows, costs, 131.0, mem, cfg) == {"f": A}   # after 30 s: ok
+    cfg["features"]["guard"] = False                        # B2/B3: no guard, no rule
+    assert guard.filter_moves({"f": A}, flows, costs, 115.0, mem, cfg) == {"f": A}
+
+
+def test_pipeline_records_the_path_a_flow_left():
+    from sdn_mp.pipeline import Pipeline
+    cfg = load_variant("B4")
+    pipe = Pipeline(T1, cfg)
+    links = _links(T1)
+    flows = {f"10.0.0.{1 + i % 4}>10.0.0.200/6/{40000 + i}/5201": {"src": f"10.0.0.{1 + i % 4}", "dst": "10.0.0.200",
+                                                                    "path": list(A), "bps": 2.6e6} for i in range(6)}
+    for l in T1.path_links(A):
+        links[l].update(util=0.95, bps=0.95 * links[l]["cap_mbps"] * 1e6)
+    dec = pipe.step({"t": 100.0, "dt": 1.0, "links": links, "flows": flows, "sources": {}, "control": {}, "feedback": {}})
+    assert dec["changes"], "load on A must move some flows"
+    for key in dec["changes"]:
+        assert pipe.mem["prev_path"][key] == A and pipe.mem["last_move"][key] == 100.0
