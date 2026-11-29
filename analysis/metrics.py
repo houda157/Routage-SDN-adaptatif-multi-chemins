@@ -68,6 +68,23 @@ def load_run(run_dir):
 
 
 # ---------------- QoS from iperf3 / ping ----------------
+def read_iperf_json(path):
+    """iperf3 -J output. An interrupted iperf3 can print a junk line before the JSON
+    ("iperf_json_finish: pthread_mutex_lock: Success") and another one after it, so
+    json.load fails on a file whose data is intact: decode the first JSON object only.
+    Returns None for a file that holds no JSON object at all."""
+    try:
+        with open(path, errors="replace") as f:
+            text = f.read()
+        i = text.find("{")
+        if i < 0:
+            return None
+        data, _ = json.JSONDecoder().raw_decode(text[i:])
+        return data if isinstance(data, dict) else None
+    except (json.JSONDecodeError, OSError):
+        return None
+
+
 def goodput(run_dir, meta, names):
     lo, hi, t0 = meta["warmup_s"], meta["warmup_s"] + meta["duration_s"], meta["event_t0_s"]
     per_s = defaultdict(float)
@@ -75,9 +92,8 @@ def goodput(run_dir, meta, names):
         host = os.path.basename(path).split("_")[1]
         if names.get(host) != "legit":
             continue
-        try:
-            data = json.load(open(path))
-        except (json.JSONDecodeError, OSError):
+        data = read_iperf_json(path)
+        if data is None:
             continue
         start = data.get("start", {}).get("timestamp", {}).get("timesecs") or meta["t_start"]
         for iv in data.get("intervals", []):
@@ -218,7 +234,11 @@ def all_runs(results="results"):
     for meta_path in sorted(glob.glob(os.path.join(results, "**", "meta.json"), recursive=True)):
         run_dir = os.path.dirname(meta_path)
         # smoke runs (45 s, same seed-1 keys as the campaign) would pollute the paired tables
-        if "smoke" in os.path.relpath(run_dir, results).split(os.sep):
+        parts = os.path.relpath(run_dir, results).split(os.sep)
+        if "smoke" in parts:
+            continue
+        # pre_freeze runs were made with the code before the parameter freeze: never mixed in
+        if any("pre_freeze" in p for p in parts):
             continue
         if not os.path.exists(os.path.join(run_dir, "DONE")):
             continue

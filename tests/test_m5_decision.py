@@ -1,4 +1,5 @@
 """M5 tests: LP optimizer (B2-LP ablation)."""
+import json
 import os
 import sys
 import time
@@ -93,3 +94,31 @@ def test_parse_sets():
     spec.loader.exec_module(run)
     assert run.parse_sets(["guard.hysteresis_rel=0.3", "cost.phi=phi2"]) == \
         {"guard": {"hysteresis_rel": 0.3}, "cost": {"phi": "phi2"}}
+
+
+def test_iperf_json_with_junk_lines_is_parsed(tmp_path):
+    from analysis import metrics
+    good = {"start": {"timestamp": {"timesecs": 100}}, "intervals": [{"sum": {"end": 1.0, "bits_per_second": 2e6}}]}
+    p = tmp_path / "iperf_h1_5201.json"
+    p.write_text("iperf_json_finish: pthread_mutex_lock: Success\n" + json.dumps(good, indent=1)
+                 + "\niperf_errexit: pthread_mutex_unlock: Invalid argument\n")
+    assert metrics.read_iperf_json(str(p)) == good
+    bad = tmp_path / "iperf_h2_5202.json"
+    bad.write_text("iperf3: error - unable to connect\n")
+    assert metrics.read_iperf_json(str(bad)) is None
+    cut = tmp_path / "iperf_h3_5203.json"
+    cut.write_text('{"start": {"timestamp"')
+    assert metrics.read_iperf_json(str(cut)) is None
+
+
+def test_all_runs_skips_smoke_and_pre_freeze(tmp_path):
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for sub in ("res", "res/smoke", "res/t1_pre_freeze"):
+        subprocess.run([sys.executable, "tools/make_fake_run.py", "--out", str(tmp_path / sub), "--variants", "B3",
+                        "--seeds", "1"], check=True, cwd=root, stdout=subprocess.DEVNULL)
+    from analysis import metrics
+    rows = metrics.all_runs(str(tmp_path / "res"))
+    assert len(rows) == 1
+    rel = os.path.relpath(rows[0]["run_dir"], str(tmp_path / "res"))
+    assert "smoke" not in rel and "pre_freeze" not in rel
