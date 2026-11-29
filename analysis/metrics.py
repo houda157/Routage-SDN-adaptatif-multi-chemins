@@ -217,6 +217,9 @@ def all_runs(results="results"):
     rows = []
     for meta_path in sorted(glob.glob(os.path.join(results, "**", "meta.json"), recursive=True)):
         run_dir = os.path.dirname(meta_path)
+        # smoke runs (45 s, same seed-1 keys as the campaign) would pollute the paired tables
+        if "smoke" in os.path.relpath(run_dir, results).split(os.sep):
+            continue
         if not os.path.exists(os.path.join(run_dir, "DONE")):
             continue
         try:

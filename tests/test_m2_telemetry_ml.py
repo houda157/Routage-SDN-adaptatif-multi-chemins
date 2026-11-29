@@ -26,6 +26,17 @@ def test_src_diversity():
     assert st["sources"]["10.0.0.1"]["src_diversity"] == 2.0
 
 
+
+def test_packet_in_counts_across_cycles():
+    """build_state swaps new_flows for a fresh counter: packet-ins after a cycle must still count
+    (smoke 28/11: the fresh one had no default -> KeyError on every packet-in, no flow routed)."""
+    tel = Telemetry(T1, load_variant("B5"))
+    for t in (100.0, 101.0):
+        tel.on_packet_in("10.0.0.1")
+        tel.on_packet_in("10.0.0.1")
+        st = tel.build_state(t, {})
+        assert st["sources"]["10.0.0.1"]["new_flows_rate"] > 0
+
 def _state(t, fb_records):
     links = {l: dict(v, bps=0.0, util=0.2, loss=0.0, q=1.0, age=0.1) for l, v in T1.links.items()}
     flows = {f"{ip}>{SRV}/1/0/0": {"src": ip, "dst": SRV, "proto": 1, "path": A, "bps": 1e3} for ip in LEGIT}

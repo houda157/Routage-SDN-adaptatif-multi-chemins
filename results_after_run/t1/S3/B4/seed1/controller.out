@@ -1,0 +1,84 @@
+controller listening on 6653
+SdnMultipath: Exception occurred during handler processing. Backtrace from offending handler [port_status] servicing event [EventOFPPortStatus] follows.
+Traceback (most recent call last):
+  File "/home/adam/REPOS/TPs/rx-houda/Routage-SDN-adaptatif-multi-chemins/venv/lib/python3.12/site-packages/os_ken/base/app_manager.py", line 289, in _event_loop
+    handler(ev)
+  File "/home/adam/REPOS/TPs/rx-houda/Routage-SDN-adaptatif-multi-chemins/sdn_mp/app.py", line 272, in port_status
+    for key, new in self.pipeline.reroute_broken({"flows": self._flows_meta()}).items():
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/adam/REPOS/TPs/rx-houda/Routage-SDN-adaptatif-multi-chemins/sdn_mp/pipeline.py", line 70, in reroute_broken
+    new = self.new_flow_path(key, p[0], p[-1], state)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/adam/REPOS/TPs/rx-houda/Routage-SDN-adaptatif-multi-chemins/sdn_mp/pipeline.py", line 39, in new_flow_path
+    return paths.shortest_by_delay(g, src_sw, dst_sw)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/adam/REPOS/TPs/rx-houda/Routage-SDN-adaptatif-multi-chemins/sdn_mp/paths.py", line 10, in shortest_by_delay
+    return nx.shortest_path(g, s, d, weight="delay_ms")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<class 'networkx.utils.decorators.argmap'> compilation 13", line 3, in argmap_shortest_path_10
+    import gzip
+            ^^^^
+  File "/home/adam/REPOS/TPs/rx-houda/Routage-SDN-adaptatif-multi-chemins/venv/lib/python3.12/site-packages/networkx/utils/backends.py", line 551, in _call_if_no_backends_installed
+    return self.orig_func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/adam/REPOS/TPs/rx-houda/Routage-SDN-adaptatif-multi-chemins/venv/lib/python3.12/site-packages/networkx/algorithms/shortest_paths/generic.py", line 175, in shortest_path
+    _, paths = nx.bidirectional_dijkstra(G, source, target, weight)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<class 'networkx.utils.decorators.argmap'> compilation 17", line 3, in argmap_bidirectional_dijkstra_14
+    import gzip
+            ^^^^
+  File "/home/adam/REPOS/TPs/rx-houda/Routage-SDN-adaptatif-multi-chemins/venv/lib/python3.12/site-packages/networkx/utils/backends.py", line 551, in _call_if_no_backends_installed
+    return self.orig_func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/adam/REPOS/TPs/rx-houda/Routage-SDN-adaptatif-multi-chemins/venv/lib/python3.12/site-packages/networkx/algorithms/shortest_paths/weighted.py", line 2459, in bidirectional_dijkstra
+    raise nx.NetworkXNoPath(f"No path between {source} and {target}.")
+networkx.exception.NetworkXNoPath: No path between s6 and s1.
+SdnMultipath: Exception occurred during handler processing. Backtrace from offending handler [port_status] servicing event [EventOFPPortStatus] follows.
+Traceback (most recent call last):
+  File "/home/adam/REPOS/TPs/rx-houda/Routage-SDN-adaptatif-multi-chemins/venv/lib/python3.12/site-packages/os_ken/base/app_manager.py", line 289, in _event_loop
+    handler(ev)
+  File "/home/adam/REPOS/TPs/rx-houda/Routage-SDN-adaptatif-multi-chemins/sdn_mp/app.py", line 272, in port_status
+    for key, new in self.pipeline.reroute_broken({"flows": self._flows_meta()}).items():
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/adam/REPOS/TPs/rx-houda/Routage-SDN-adaptatif-multi-chemins/sdn_mp/pipeline.py", line 70, in reroute_broken
+    new = self.new_flow_path(key, p[0], p[-1], state)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/adam/REPOS/TPs/rx-houda/Routage-SDN-adaptatif-multi-chemins/sdn_mp/pipeline.py", line 39, in new_flow_path
+    return paths.shortest_by_delay(g, src_sw, dst_sw)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/adam/REPOS/TPs/rx-houda/Routage-SDN-adaptatif-multi-chemins/sdn_mp/paths.py", line 10, in shortest_by_delay
+    return nx.shortest_path(g, s, d, weight="delay_ms")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<class 'networkx.utils.decorators.argmap'> compilation 13", line 3, in argmap_shortest_path_10
+    import gzip
+            ^^^^
+  File "/home/adam/REPOS/TPs/rx-houda/Routage-SDN-adaptatif-multi-chemins/venv/lib/python3.12/site-packages/networkx/utils/backends.py", line 551, in _call_if_no_backends_installed
+    return self.orig_func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/adam/REPOS/TPs/rx-houda/Routage-SDN-adaptatif-multi-chemins/venv/lib/python3.12/site-packages/networkx/algorithms/shortest_paths/generic.py", line 175, in shortest_path
+    _, paths = nx.bidirectional_dijkstra(G, source, target, weight)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<class 'networkx.utils.decorators.argmap'> compilation 17", line 3, in argmap_bidirectional_dijkstra_14
+    import gzip
+            ^^^^
+  File "/home/adam/REPOS/TPs/rx-houda/Routage-SDN-adaptatif-multi-chemins/venv/lib/python3.12/site-packages/networkx/utils/backends.py", line 551, in _call_if_no_backends_installed
+    return self.orig_func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/adam/REPOS/TPs/rx-houda/Routage-SDN-adaptatif-multi-chemins/venv/lib/python3.12/site-packages/networkx/algorithms/shortest_paths/weighted.py", line 2459, in bidirectional_dijkstra
+    raise nx.NetworkXNoPath(f"No path between {source} and {target}.")
+networkx.exception.NetworkXNoPath: No path between s6 and s1.
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/adam/REPOS/TPs/rx-houda/Routage-SDN-adaptatif-multi-chemins/sdn_mp/launch.py", line 48, in <module>
+    main()
+  File "/home/adam/REPOS/TPs/rx-houda/Routage-SDN-adaptatif-multi-chemins/sdn_mp/launch.py", line 42, in main
+    hub.joinall(services)
+  File "/home/adam/REPOS/TPs/rx-houda/Routage-SDN-adaptatif-multi-chemins/venv/lib/python3.12/site-packages/os_ken/lib/hub.py", line 215, in joinall
+    thread.join()
+  File "/usr/lib/python3.12/threading.py", line 1147, in join
+    self._wait_for_tstate_lock()
+  File "/usr/lib/python3.12/threading.py", line 1167, in _wait_for_tstate_lock
+    if lock.acquire(block, timeout):
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyboardInterrupt

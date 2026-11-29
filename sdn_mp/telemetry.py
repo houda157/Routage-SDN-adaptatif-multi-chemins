@@ -116,16 +116,16 @@ class Telemetry:
             a["n_flows"] += 1
             src_dsts[meta["src"]].add((meta.get("dst"), meta.get("dport")))
 
-        for ip in set(src_acc) | set(self.new_flows):
+        new_flows, self.new_flows = self.new_flows, defaultdict(int)   # swap: packet-in thread
+        for ip in set(src_acc) | set(new_flows):                           # keeps counting meanwhile
             a = src_acc[ip]
-            a["new_flows_rate"] = self.new_flows.get(ip, 0) / dt if dt > 0 else 0.0
+            a["new_flows_rate"] = new_flows.get(ip, 0) / dt if dt > 0 else 0.0
             a["pkt_per_flow"] = a["pkt_rate"] / a["n_flows"] if a["n_flows"] else 0.0
             a["src_diversity"] = float(len(src_dsts.get(ip, ())))
             state["sources"][ip] = dict(a)
 
         state["control"] = {"packet_in_rate": self.packet_in / dt if dt > 0 else 0.0,
                             "flow_mod_rate": self.flow_mods / dt if dt > 0 else 0.0}
-        self.new_flows.clear()
         self.packet_in = 0
         self.flow_mods = 0
         return state

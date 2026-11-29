@@ -25,8 +25,10 @@ class Detector:
         self.cr = cfg["control_risk"]
         self.memory = cfg["features"]["guard"]
         self.t_start = None
-        self.warm = {}            # feature -> list of values seen during warm-up
-        self.base = None          # feature -> (median, scale)
+        self.warm = {}            # feature -> list of values seen during warm-up (all sources)
+        self.warm_ip = {}         # ip -> feature -> values: each warm-up source gets its OWN baseline
+        self.base = None          # feature -> (median, scale), pooled: for sources unseen in warm-up
+        self.base_ip = {}         # ip -> feature -> (median, scale)
         self.smooth = {}          # ip -> smoothed score
         self.cusum = {}           # ip -> S+
         self.streak = {}          # ip -> consecutive suspect windows
@@ -42,6 +44,15 @@ class Detector:
     def _features(self, src):
         return {f: src[f] for f in self.d["features"] if f in src}
 
+    def _baseline(self, warm):
+        base = {}
+        for k, vals in warm.items():
+            med = statistics.median(vals) if vals else 0.0
+            mad = statistics.median([abs(v - med) for v in vals]) if vals else 0.0
+            floor = self.d.get("min_abs_spread", {}).get(k, 0.0)
+            base[k] = (med, max(floor, 1.4826 * mad + 1e-6 + self.d["min_rel_spread"] * abs(med)))
+        return base
+
     def update(self, state, quality=1.0):
         t, dt = state["t"], state["dt"]
         if self.t_start is None:
@@ -50,25 +61,28 @@ class Detector:
 
         # ---- warm-up: learn what normal looks like ----
         if t - self.t_start < self.d["zscore_warmup_s"]:
-            for fv in feats.values():
+            for ip, fv in feats.items():
                 for k, v in fv.items():
                     self.warm.setdefault(k, []).append(v)
+                    self.warm_ip.setdefault(ip, {}).setdefault(k, []).append(v)
             return {ip: {"raw": 0.0, "score": 0.0, "suspect": False, "confirmed": False} for ip in feats}
         if self.base is None:
-            self.base = {}
-            for k, vals in self.warm.items():
-                med = statistics.median(vals) if vals else 0.0
-                mad = statistics.median([abs(v - med) for v in vals]) if vals else 0.0
-                floor = self.d.get("min_abs_spread", {}).get(k, 0.0)
-                self.base[k] = (med, max(floor, 1.4826 * mad + 1e-6 + self.d["min_rel_spread"] * abs(med)))
+            # Pooled baseline mixes the server (replies to every flow: many destinations, many
+            # ACKs) with clients, so the server looked like an attacker in normal traffic.
+            # A source seen during warm-up is compared with ITSELF; new sources with the pool.
+            self.base = self._baseline(self.warm)
+            self.base_ip = {ip: self._baseline(w) for ip, w in self.warm_ip.items()
+                            if min(map(len, w.values()), default=0) >= self.d.get("min_warm_samples", 5)}
 
         out = {}
         for ip, fv in feats.items():
-            zs = [(v - self.base[k][0]) / self.base[k][1] for k, v in fv.items() if k in self.base]
+            base = self.base_ip.get(ip, self.base)
+            zs = [(v - base[k][0]) / base[k][1] for k, v in fv.items() if k in base]
             zmax = max(zs) if zs else 0.0
             raw = max(0.0, min(1.0, zmax / self.d["z_alert"]))
-            # CUSUM on the max z-score
-            S = max(0.0, self.cusum.get(ip, 0.0) + zmax - self.d["cusum_nu"])
+            # CUSUM on the max z-score, step clipped at z_alert: one stats-counter catch-up
+            # (z = 8 for a single cycle) must not latch S above h for many cycles by itself
+            S = max(0.0, self.cusum.get(ip, 0.0) + min(zmax, self.d["z_alert"]) - self.d["cusum_nu"])
             self.cusum[ip] = S
             if S > self.d["cusum_h"]:
                 raw = max(raw, 0.8)

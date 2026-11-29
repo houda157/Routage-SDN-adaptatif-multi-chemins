@@ -1,0 +1,33 @@
+{
+  "features": [
+    "pkt_rate",
+    "byte_rate",
+    "new_flows_rate",
+    "pkt_per_flow",
+    "src_diversity"
+  ],
+  "split": "scenario",
+  "holdout": "S7",
+  "train_rows": 7547,
+  "train_positives": 106,
+  "train_s": 0.04,
+  "model_kb": 199.3,
+  "importance": {
+    "pkt_rate": 448,
+    "byte_rate": 138,
+    "new_flows_rate": 370,
+    "pkt_per_flow": 114,
+    "src_diversity": 295
+  },
+  "test_local": {
+    "rows": 411,
+    "positives": 46,
+    "precision": 0.3865546218487395,
+    "recall": 1.0,
+    "fpr": 0.2,
+    "brier": 0.17694961918584132,
+    "ece": 0.17709542233349815,
+    "inference_us_per_row": 1.85,
+    "pr_auc": 0.4839942360541715
+  }
+}

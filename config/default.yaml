@@ -93,7 +93,8 @@ detector:                # B3
   alert_threshold: 0.6   # score above -> suspect
   release_threshold: 0.3 # score below -> back to normal (hysteresis)
   confirm_windows: 3     # consecutive windows before acting
-  cusum_nu: 0.5
+  cusum_nu: 2.0          # = z_alert/2 (CUSUM detects a 4-sigma shift). 0.5 summed ordinary legit
+                         # TCP swings (z~1.5) into CONFIRMED in the smoke test (S3, S4)
   cusum_h: 5.0
   gating_q_min: 0.5      # below this data quality: observe only, no action
   lgbm_model: ml/model.pkl

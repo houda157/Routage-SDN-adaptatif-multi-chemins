@@ -66,6 +66,26 @@ def test_detector_flags_new_flow_storm_but_not_one_new_legit_flow():
     assert flagged == {ATT}
 
 
+
+def test_server_and_shifted_legit_not_flagged_but_flood_is():
+    """Smoke test 28/11: the pooled baseline flagged the server (it replies to every flow:
+    ~4x the packets of a client) and CUSUM summed z~1.5 legit swings into CONFIRMED."""
+    det = Detector(load_variant("B5"))
+    srv = "10.0.0.200"
+    for t in range(20):
+        src = {ip: _src() for ip in LEGIT}
+        src[srv] = _src(pkt=900, flows=12)
+        det.update(_state(t, src))
+    flagged = set()
+    for t in range(20, 60):
+        src = {ip: _src() for ip in LEGIT}
+        src[srv] = _src(pkt=950, flows=12)
+        src["10.0.0.3"] = _src(pkt=330)                              # legit TCP ramp, z ~ 1.5
+        if t >= 40:
+            src[ATT] = _src(pkt=3000, flows=1)                       # S4 flood
+        flagged |= {ip for ip, s in det.update(_state(t, src)).items() if s["confirmed"]}
+    assert flagged == {ATT}
+
 def _pipe_state(paths_by_src):
     links = {l: dict(v, bps=0.0, util=0.0, loss=0.0, q=1.0, age=0.1) for l, v in T1.links.items()}
     flows = {}
