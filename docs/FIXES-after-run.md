@@ -34,7 +34,7 @@ events of the Mininet teardown at t_rel ~125 s, after the window; `metrics.py` d
 
 ```bash
 git switch fixes-after-run
-./tools/rerun_detector.sh --list        # plan: 117 runs, about 4 h 36 min, 29 variant dirs copied
+./tools/rerun_detector.sh --list        # plan: 120 runs, about 4 h 46 min, 29 variant dirs copied
 sudo ./tools/rerun_detector.sh          # log: results_rerun/rerun.log
 ```
 
@@ -42,6 +42,8 @@ It re-runs B3, B4, B5, B5-LGBM and B6 for every topo/scenario/seed present in
 `results_after_run/` into `results_rerun/` (2.3 min per T1/T2 run, 3.5 min per T3 run). Order:
 copy the runs without a detector (B0, ECMP, B1, B2, B2-LP) unchanged and gunzip their
 `controller.jsonl`, run seed 1 of S1 B6, S4 B5, S11 B6 (and S11 B5 as reference) and print
-`tools/check_constants.py results_rerun/t1`, run the rest, then
-`analysis/report.py --results results_rerun --out figures_rerun`. Resumable: finished runs (DONE)
-are skipped, failures go to `results_rerun/failed.txt`. B5-LGBM needs `ml/model.pkl` (not in git).
+`tools/check_constants.py results_rerun/t1`, run the rest, then re-run the 3 runs without detector
+whose cycles failed with the phi3 `OverflowError` (fix 5: t3 S12 B2 seeds 1 and 3, t3 S12 ECMP
+seed 1; their copy is replaced), then `analysis/report.py --results results_rerun --out
+figures_rerun`. Resumable: finished runs (DONE) are skipped, failures go to
+`results_rerun/failed.txt`. B5-LGBM uses `ml/model.pkl` (tracked in git).
