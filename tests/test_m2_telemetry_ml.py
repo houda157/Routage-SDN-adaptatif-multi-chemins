@@ -186,3 +186,21 @@ def test_feedback_p95_rtt_stat_still_available():
     st["feedback"][f"10.0.0.1>{SRV}"]["rtt_p95_ms"] = 99.0
     feedback.apply(st, {}, cfg)
     assert st["feedback"][f"10.0.0.1>{SRV}"]["residual_ms"] == 99.0 - st["feedback"][f"10.0.0.1>{SRV}"]["predicted_ms"]
+
+
+def test_first_window_explained_by_counters_does_not_crash():
+    """fixes-after-run re-run: when the FIRST window of a pair was "counters explain", its streak
+    was never set and the next read raised KeyError: the whole cycle failed (1-12 per B6 run)."""
+    cfg = load_variant("B6")
+    mem = {}
+    st = _state(10.0, [_rec(ip, 10.0, 13.0) for ip in LEGIT])
+    st["links"]["s1-s2"]["util"] = 0.85                        # counters explain the first window
+    feedback.apply(st, mem, cfg)
+    assert all(r["why"] == "counters explain" for r in st["feedback"].values())
+    assert all(p not in mem["fb_streak"] for p in st["feedback"])
+    for t in range(11, 40):                                    # then healthy, then degraded windows
+        w = (t // 5) * 5
+        st = _state(float(t), [_rec(ip, float(w), 13.0 + (60.0 if w >= 30 else 0.0)) for ip in LEGIT])
+        feedback.apply(st, mem, cfg)                           # must not raise KeyError
+    assert all(mem["fb_streak"][p] >= cfg["feedback"]["confirm_windows"] for p in st["feedback"])
+    assert st["links"]["s2-s6"].get("fb_u", 0) > 0

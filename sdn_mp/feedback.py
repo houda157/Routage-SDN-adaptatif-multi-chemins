@@ -147,7 +147,7 @@ def apply(state, mem, cfg):
                  counters_explain=counters_explain, why=why)
         for l in links:
             on_link.setdefault(l, set()).add(pair)
-            if mem["fb_streak"][pair] >= fb["confirm_windows"]:
+            if mem["fb_streak"].get(pair, 0) >= fb["confirm_windows"]:
                 bad_on_link.setdefault(l, set()).add(pair)
 
     degraded_links = set()
