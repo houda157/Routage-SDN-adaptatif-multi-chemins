@@ -79,6 +79,7 @@ detector:                # B3
   type: ewma             # ewma | lgbm  (ablation)
   features: [pkt_rate, byte_rate, new_flows_rate, pkt_per_flow, src_diversity]
   zscore_warmup_s: 20    # learn "normal" during warm-up
+  zscore_warmup_skip_s: 10.0  # warm-up clock starts at the first flow; skip the TCP ramp first
   z_alert: 4.0           # z-score that maps to raw score 1.0
   min_rel_spread: 0.3    # "normal" spread is at least 30 % of the median: TCP rates
                          # fluctuate, a tiny warm-up spread would flag legit hosts

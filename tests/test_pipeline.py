@@ -67,15 +67,16 @@ def _state(t, attack):
            "10.0.0.2": {"byte_rate": 3e5, "pkt_rate": 230, "n_flows": 1, "new_flows_rate": 0, "pkt_per_flow": 230}}
     if attack:
         src["10.0.0.101"] = {"byte_rate": 1e6, "pkt_rate": 1000, "n_flows": 1, "new_flows_rate": 0, "pkt_per_flow": 1000}
-    return {"t": t, "dt": 1.0, "sources": src, "links": links_state(), "flows": {}, "control": {}}
+    flows = {"10.0.0.1>10.0.0.200/6/1/5201": {"src": "10.0.0.1", "path": A, "bps": 2e6}}   # traffic is on
+    return {"t": t, "dt": 1.0, "sources": src, "links": links_state(), "flows": flows, "control": {}}
 
 
 def test_detector_flags_attacker_not_legit():
     cfg = load_variant("B5")
     det = Detector(cfg)
     out = {}
-    for t in range(60):
-        out = det.update(_state(t, attack=t >= 30))
+    for t in range(70):          # warm-up: skip 0-10 s, learn 10-30 s; attack from 40 s
+        out = det.update(_state(t, attack=t >= 40))
     assert out["10.0.0.101"]["confirmed"]
     assert not out["10.0.0.1"]["suspect"]
 

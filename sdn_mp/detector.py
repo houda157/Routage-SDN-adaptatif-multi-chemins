@@ -55,18 +55,28 @@ class Detector:
 
     def update(self, state, quality=1.0):
         t, dt = state["t"], state["dt"]
-        if self.t_start is None:
-            self.t_start = t
         feats = {ip: self._features(s) for ip, s in state["sources"].items()}
+        zero = {ip: {"raw": 0.0, "score": 0.0, "suspect": False, "confirmed": False} for ip in feats}
 
         # ---- warm-up: learn what normal looks like ----
-        if t - self.t_start < self.d["zscore_warmup_s"]:
-            for ip, fv in feats.items():
-                for k, v in fv.items():
-                    self.warm.setdefault(k, []).append(v)
-                    self.warm_ip.setdefault(ip, {}).setdefault(k, []).append(v)
-            return {ip: {"raw": 0.0, "score": 0.0, "suspect": False, "confirmed": False} for ip in feats}
+        # The clock starts at the first cycle that sees a flow, not at controller start
+        # (~8 s before traffic), and the first zscore_warmup_skip_s are skipped: legit TCP
+        # is still ramping up then, and a baseline learned on the ramp flagged every legit
+        # host once it reached its normal rate (after-run S2 B6 seed3: all 4 clients metered).
         if self.base is None:
+            if self.t_start is None:
+                if not state.get("flows"):
+                    return zero
+                self.t_start = t
+            elapsed = t - self.t_start
+            skip = self.d.get("zscore_warmup_skip_s", 10.0)
+            if elapsed < skip + self.d["zscore_warmup_s"]:
+                if elapsed >= skip:
+                    for ip, fv in feats.items():
+                        for k, v in fv.items():
+                            self.warm.setdefault(k, []).append(v)
+                            self.warm_ip.setdefault(ip, {}).setdefault(k, []).append(v)
+                return zero
             # Pooled baseline mixes the server (replies to every flow: many destinations, many
             # ACKs) with clients, so the server looked like an attacker in normal traffic.
             # A source seen during warm-up is compared with ITSELF; new sources with the pool.

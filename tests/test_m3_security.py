@@ -45,7 +45,8 @@ def test_security_scenarios_registered_and_run_on_t1_t2():
 
 
 def _state(t, sources):
-    return {"t": t, "dt": 1.0, "links": {}, "flows": {}, "sources": sources, "control": {}, "feedback": {}}
+    flows = {"10.0.0.1>10.0.0.200/6/1/5201": {"src": "10.0.0.1", "path": ["s1", "s2", "s6"]}}  # traffic is on
+    return {"t": t, "dt": 1.0, "links": {}, "flows": flows, "sources": sources, "control": {}, "feedback": {}}
 
 
 def _src(pkt=230.0, nf=0.0, flows=3):
@@ -55,12 +56,12 @@ def _src(pkt=230.0, nf=0.0, flows=3):
 
 def test_detector_flags_new_flow_storm_but_not_one_new_legit_flow():
     det = Detector(load_variant("B4"))
-    for t in range(20):
+    for t in range(30):                                              # skip 10 s + learn 20 s
         det.update(_state(t, {ip: _src() for ip in LEGIT}))
     flagged = set()
-    for t in range(20, 40):
+    for t in range(30, 50):
         src = {ip: _src() for ip in LEGIT}
-        src["10.0.0.2"] = _src(nf=1.0 if t == 25 else 0.0)        # one new legit flow
+        src["10.0.0.2"] = _src(nf=1.0 if t == 35 else 0.0)        # one new legit flow
         src[ATT] = _src(pkt=300, nf=300, flows=300)                  # S5: 300 new flows/s
         flagged |= {ip for ip, s in det.update(_state(t, src)).items() if s["suspect"]}
     assert flagged == {ATT}
@@ -72,16 +73,16 @@ def test_server_and_shifted_legit_not_flagged_but_flood_is():
     ~4x the packets of a client) and CUSUM summed z~1.5 legit swings into CONFIRMED."""
     det = Detector(load_variant("B5"))
     srv = "10.0.0.200"
-    for t in range(20):
+    for t in range(30):
         src = {ip: _src() for ip in LEGIT}
         src[srv] = _src(pkt=900, flows=12)
         det.update(_state(t, src))
     flagged = set()
-    for t in range(20, 60):
+    for t in range(30, 70):
         src = {ip: _src() for ip in LEGIT}
         src[srv] = _src(pkt=950, flows=12)
         src["10.0.0.3"] = _src(pkt=330)                              # legit TCP ramp, z ~ 1.5
-        if t >= 40:
+        if t >= 50:
             src[ATT] = _src(pkt=3000, flows=1)                       # S4 flood
         flagged |= {ip for ip, s in det.update(_state(t, src)).items() if s["confirmed"]}
     assert flagged == {ATT}
@@ -107,3 +108,24 @@ def test_suspect_flows_are_pinned_from_b3():
         if pinned:
             assert any(not k.startswith(ATT) for k in dec["changes"]), "legit flows must move away"
             assert pipe.new_flow_path(f"{ATT}>10.0.0.200/17/1/80", "s1", "s6") == A
+
+
+def test_warmup_starts_at_first_flow_and_skips_the_tcp_ramp():
+    """after-run S2 B6 seed3: the warm-up ran from controller start (~8 s before traffic) and
+    learned the TCP ramp, so every legit client at its normal rate looked like an attacker."""
+    cfg = load_variant("B5")
+    det = Detector(cfg)
+    idle = {"t": 0, "dt": 1.0, "links": {}, "flows": {}, "sources": {}, "control": {}, "feedback": {}}
+    for t in range(-8, 0):                                           # controller up, no traffic yet
+        assert det.update(dict(idle, t=t)) == {}
+    assert det.t_start is None
+    flagged = set()
+    for t in range(0, 80):
+        ramp = min(1.0, (t + 1) / 10.0)                              # legit TCP ramps up over 10 s
+        out = det.update(_state(t, {ip: _src(pkt=230 * ramp) for ip in LEGIT}))
+        if t < 30:
+            assert all(s["score"] == 0.0 for s in out.values()), t   # no score before the baseline
+        flagged |= {ip for ip, s in out.items() if s["suspect"]}
+    assert det.t_start == 0 and det.base is not None
+    assert flagged == set(), "legit hosts at their normal rate must not be flagged"
+    assert min(det.warm["pkt_rate"]) == 230.0, "the ramp (first 10 s) must not be in the baseline"
