@@ -6,7 +6,8 @@ $SDN_FEEDBACK_DIR/<host>.jsonl. Each cycle, apply():
      recorded state["feedback"] is used instead),
   2. drops what is stale (older than agent_timeout_s) or implausible (RTT below what the
      link delays allow, above max_rtt_ms, loss outside [0, 1]),
-  3. compares the observed RTT p95 with the RTT the controller PREDICTS for that pair's
+  3. compares the observed RTT (feedback.rtt_stat: p50 by default, p95 kept as an option)
+     with the RTT the controller PREDICTS for that pair's
      current path (2 x sum of link delays + host links): residual = observed - predicted,
   4. robust z-score of the residual against the pair's own history (median / MAD),
   5. when z > mad_z_threshold for confirm_windows windows AND the counters do NOT already
@@ -95,7 +96,12 @@ def apply(state, mem, cfg):
             continue
         src, dst = pair.split(">")
         path = _path_of(state, src, dst)
-        rtt, loss = r.get("rtt_p95_ms"), r.get("loss")
+        # p50, not p95: iperf queueing inflates p95 (after-run S11: residual 48-137 ms of noise
+        # before the fault) while the median jumped 12 -> 80 ms on the +30 ms netem fault.
+        rtt = r.get(f"rtt_{fb.get('rtt_stat', 'p50')}_ms")
+        if rtt is None:
+            rtt = r.get("rtt_p95_ms")
+        loss = r.get("loss")
         if not path or len(path) < 2 or rtt is None:
             r["why"] = "no path or no RTT"
             continue
@@ -124,13 +130,21 @@ def apply(state, mem, cfg):
             mad = statistics.median([abs(h - med) for h in hist])
             z = (res - med) / (1.4826 * mad + fb["mad_floor_ms"])
         counters_explain = max(state["links"][l]["util"] for l in links) >= fb["counter_util_max"]
-        bad = (z > fb["mad_z_threshold"] or (loss or 0.0) > fb["loss_threshold"]) and not counters_explain
-        if not bad:
-            hist.append(res)
-            del hist[:-fb["history"]]
-        mem["fb_streak"][pair] = mem["fb_streak"].get(pair, 0) + 1 if bad else 0
+        if counters_explain:
+            # congestion in the counters explains the RTT: this window neither confirms nor
+            # clears (streak and history unchanged). Resetting the streak here broke the
+            # 2-window confirmation of a real fault (after-run S11 B6: max streak 1).
+            bad = False
+            why = "counters explain"
+        else:
+            bad = z > fb["mad_z_threshold"] or (loss or 0.0) > fb["loss_threshold"]
+            if not bad:
+                hist.append(res)
+                del hist[:-fb["history"]]
+            mem["fb_streak"][pair] = mem["fb_streak"].get(pair, 0) + 1 if bad else 0
+            why = "ok"
         r.update(used=True, predicted_ms=predicted, residual_ms=res, z=z, degraded=bad,
-                 counters_explain=counters_explain, why="ok")
+                 counters_explain=counters_explain, why=why)
         for l in links:
             on_link.setdefault(l, set()).add(pair)
             if mem["fb_streak"][pair] >= fb["confirm_windows"]:

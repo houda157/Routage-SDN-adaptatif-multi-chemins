@@ -146,3 +146,43 @@ def test_convert_public(tmp_path):
     rows = out.read_text().strip().splitlines()
     assert rows[0].startswith("ip,window,pkt_rate") and len(rows) >= 3
     assert any(r.startswith("10.0.0.9,") and r.endswith(",1") for r in rows)
+
+
+def _s11_run(cfg, seconds=80):
+    """after-run S11 B6 seed1 in miniature: p50 12 ms, p95 noisy (iperf queueing); netem +30 ms
+    on s2-s6 from t=40 s (p50 -> 72 ms); in the 2nd fault window the counters show s1-s2 at 85 %."""
+    mem, last, noise = {}, None, [60, 148, 57, 69, 72, 140, 63, 100]
+    for t in range(seconds):
+        w = (t // 5) * 5
+        fault = w >= 45
+        recs = []
+        for i, ip in enumerate(LEGIT):
+            r = _rec(ip, float(w), 0.0)
+            r["rtt_p50_ms"] = 72.0 + i * 0.3 if fault else 12.2 + i * 0.1
+            r["rtt_p95_ms"] = 150.0 if fault else float(noise[(w // 5 + i) % len(noise)])
+            recs.append(r)
+        st = _state(float(t), recs)
+        if w == 50:
+            st["links"]["s1-s2"]["util"] = 0.85
+        last = feedback.apply(st, mem, cfg)
+        if w == 50 and t == 50:
+            assert all(r["why"] == "counters explain" for r in st["feedback"].values())
+    return last, mem
+
+
+def test_feedback_uses_p50_and_counters_explain_holds_the_streak():
+    cfg = load_variant("B6")
+    assert cfg["feedback"]["rtt_stat"] == "p50"
+    st, mem = _s11_run(cfg)
+    assert st["links"]["s2-s6"].get("fb_u", 0) > 0, "the S11 fault must raise fb_u on s2-s6"
+    # the window explained by the counters did not reset the streak and was not learned as normal
+    assert all(max(h) < 5.0 for h in mem["fb_hist"].values())
+
+
+def test_feedback_p95_rtt_stat_still_available():
+    cfg = load_variant("B6")
+    cfg["feedback"]["rtt_stat"] = "p95"
+    st = _state(10.0, [_rec("10.0.0.1", 10.0, 13.0)])
+    st["feedback"][f"10.0.0.1>{SRV}"]["rtt_p95_ms"] = 99.0
+    feedback.apply(st, {}, cfg)
+    assert st["feedback"][f"10.0.0.1>{SRV}"]["residual_ms"] == 99.0 - st["feedback"][f"10.0.0.1>{SRV}"]["predicted_ms"]

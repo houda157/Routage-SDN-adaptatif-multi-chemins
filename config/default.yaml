@@ -120,6 +120,8 @@ mitigation:              # B5
 feedback:                # B6 (owner: M2): agents = tools/probe_agent.py, logic = sdn_mp/feedback.py
   probe_interval_s: 0.5  # one ping every 0.5 s per agent
   window_s: 5            # an agent reports RTT p50/p95 and loss every 5 s
+  rtt_stat: p50          # RTT statistic compared with the prediction: p50 | p95. p95 is
+                         # inflated by iperf queueing (S11: 48-137 ms of noise), p50 is not
   agent_timeout_s: 12    # older report -> ignored, never acted on (2 windows + margin)
   mad_z_threshold: 3.5   # robust z-score of (observed - predicted RTT) for "degraded path"
   mad_floor_ms: 1.0      # MAD floor: a perfectly stable RTT does not make z explode
