@@ -47,3 +47,22 @@ whose cycles failed with the phi3 `OverflowError` (fix 5: t3 S12 B2 seeds 1 and 
 seed 1; their copy is replaced), then `analysis/report.py --results results_rerun --out
 figures_rerun`. Resumable: finished runs (DONE) are skipped, failures go to
 `results_rerun/failed.txt`. B5-LGBM uses `ml/model.pkl` (tracked in git).
+
+## KeyError in feedback after the re-run (fix 4 follow-up)
+
+| Bug | Cause | Effect | Fix | Test |
+|---|---|---|---|---|
+| `cycle failed: KeyError('<src>><dst>')` in every B6 run of `results_rerun/` | Fix 4b: a window explained by the counters keeps the streak unchanged. When it was the FIRST window of a pair, `mem["fb_streak"][pair]` was never set, and the read `mem["fb_streak"][pair] >= confirm_windows` raised `KeyError`. | The whole control cycle failed (no decision that second): 1-12 lost cycles per B6 run (t1 S2 B6: 2 / 12 / 5, t1 S4 B6: 3 / 2 / 2, t3 S12 B6: 4 / 2 / 4, 1 in S1/S8/S10/S11). | Every read of the streak uses `mem["fb_streak"].get(pair, 0)`. | `test_m2_telemetry_ml.py::test_first_window_explained_by_counters_does_not_crash` |
+
+Re-run only the B6 runs, in place in `results_rerun/` (Linux testbed):
+
+```bash
+git switch fixes-after-run && git pull --ff-only
+./tools/rerun_b6.sh --list      # 21 B6 runs (t1 S1 S2 S4 S8 S10 S11, t3 S12, seeds 1-3), about 51 min
+sudo ./tools/rerun_b6.sh        # log: results_rerun/rerun_b6.log
+```
+
+Each old B6 run dir is deleted just before its re-run; a finished re-run gets a `B6FIX` flag and is
+skipped if the script is started again. Then `tools/check_constants.py results_rerun/t1` and
+`analysis/report.py --results results_rerun --out figures_rerun`. Failures go to
+`results_rerun/failed_b6.txt`.
