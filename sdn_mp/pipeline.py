@@ -22,6 +22,8 @@ class Pipeline:
         self.last_costs = {}
         self.last_risk = {}
         self.last_scores = {}
+        # hosts declared as servers in the topology: never limited/blocked (mitigation guard)
+        self.servers = {h["ip"] for h in topo.hosts.values() if h.get("role") == "server"}
 
     # ----- path for a NEW flow (called from Packet-In) -----
     def new_flow_path(self, key, src_sw, dst_sw, state=None):
@@ -118,12 +120,13 @@ class Pipeline:
         timings["optimize"] = time.perf_counter() - t3
 
         t4 = time.perf_counter()
-        mit = mitigation.decide(scores, state["t"], self.mem, self.cfg) if self.f["mitigation"] else {}
+        mit = mitigation.decide(scores, state["t"], self.mem, self.cfg, state, self.servers)             if self.f["mitigation"] else {}
         for ip, action in mit.items():
             if action in ("meter", "drop"):
                 self.detector.reset_cusum(ip)
         timings["mitigation"] = time.perf_counter() - t4
 
         info.update(scores=scores, link_risk=link_risk, costs=costs, optimizer=opt_kind,
-                    control_risk=risk.control_risk(state, self.cfg), quality=quality)
+                    control_risk=risk.control_risk(state, self.cfg), quality=quality,
+                    mitigation_vetoes=list(self.mem.get("vetoes", [])) if self.f["mitigation"] else [])
         return {"changes": changes, "mitigation": mit, "info": info, "timings": timings}

@@ -66,3 +66,53 @@ Each old B6 run dir is deleted just before its re-run; a finished re-run gets a 
 skipped if the script is started again. Then `tools/check_constants.py results_rerun/t1` and
 `analysis/report.py --results results_rerun --out figures_rerun`. Failures go to
 `results_rerun/failed_b6.txt`.
+
+## Flash crowd: mitigation guards (S3)
+
+| Bug | Cause | Fix | Test |
+|---|---|---|---|
+| t1 S3 B5 (flash crowd, no attack): the 4 clients were metered and the server 10.0.0.200 was dropped; goodput 10.5 -> 4.1 Mbit/s | Each client opens 4 extra legit TCP flows at t0: its rates, new flows and `src_diversity` jump, and the server's reply traffic (ACKs, one reply flow per connection) grows with them. The detector confirms them and `mitigation.decide` acted on every confirmed source. | Two guards in `sdn_mp/mitigation.py` veto the **action** (meter, or meter -> drop). The detector, the scores, `suspect` and `confirmed` are unchanged. Both are on for every variant with mitigation (B5, B5-LGBM, B6), from `config/default.yaml`. | `tests/test_mitigation_guards.py` |
+
+- `mitigation.protect_services: true`: a service host is never limited or blocked. A service is
+  (i) a host with `role: server` in the topology file (T1 `srv`, T2 `srv1-3`, T3 `srv0-3`), or
+  (ii) an IP that is the destination of flows from at least `mitigation.service_min_clients` (3)
+  distinct sources in the current state. Sources already mitigated whose traffic is one-way
+  (real attackers) are not counted as clients, so a flood does not turn its target into a
+  protected service and a set of attackers cannot shield one another.
+- `mitigation.two_way_veto: true`: a source whose traffic is answered is never limited or
+  blocked. Ratio = packets of the exact reverse flows (`dst>src`, same protocol, swapped ports,
+  from the flow counters the controller already polls on the host switches) / forward packets,
+  summed over `mitigation.two_way_window_s` (5 s, so a reroute that restarts one direction's
+  counters for a cycle does not flip a client to one-way). Veto if ratio >=
+  `mitigation.two_way_min_ratio` (0.25). Forward packets include the source's
+  `new_flows_rate`: the first packet of each flow goes through Packet-In / Packet-Out and is
+  never in a flow counter.
+  - TCP iperf3 client: data flow + ACK flow on the reversed 5-tuple, ratio about 0.5 (delayed
+    ACKs): vetoed. The server: its replies are answered by the data, ratio about 2.
+  - S4 (`hping3 --udp -k -s 40000 -p 80`, 1000 pkt/s): no listener on UDP 80, the server only
+    sends ICMP port unreachable. That is protocol 1 with ports 0/0, a different flow, never the
+    reverse 5-tuple, and the kernel rate-limits it to about 1/s. Ratio 0: still metered at
+    t, dropped at t + `drop_after_s`.
+  - S5 (`hping3 --udp` without `-k`, 300 pkt/s x 64 B, a new source port per packet): UDP, not
+    TCP SYN. Reverse = ICMP errors again, not counted; forward = 300 new flows/s. Ratio 0.
+    (If S5 were TCP SYN to a closed port, each RST would be on the exact reverse 5-tuple and the
+    packet ratio would be about 1: this veto would then protect it. It is not the case.)
+  - S6 (legit host, 1000 pkt/s UDP burst to port 9 on top of its TCP flows): about 1 ACK per
+    2 TCP packets against 1000 one-way UDP packets/s, ratio about 0.1 during the burst: it can be
+    metered as before, and is released after the burst.
+- Every veto is logged in the per-cycle JSON record: `info.mitigation_vetoes` =
+  `[{"ip", "reason": "service" | "two_way", "action": "meter" | "drop", "ratio"}]`.
+- Limit: a TCP flood that completes handshakes and gets ACKs (not in our scenarios) is two-way
+  and would be vetoed; such a source is still scored, pinned on its path and counted in the link
+  risk (B3+), only not limited.
+
+Check on the Linux testbed (12 runs, about 28 min, new folders only):
+
+```bash
+git switch fixes-after-run && git pull --ff-only
+./tools/rerun_crowd.sh --list   # t1, S3 and S4, B5 and B6, seeds 1 2 3
+sudo ./tools/rerun_crowd.sh     # results_rerun_crowd/ + figures_rerun_crowd/, log rerun_crowd.log
+```
+
+Expected: S3 B5/B6 no `mitigation` record for 10.0.0.1-4 or 10.0.0.200 (vetoes in the cycle
+records instead), goodput back near the B4 value; S4 B5/B6 a1/a2 metered then dropped as before.
