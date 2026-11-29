@@ -53,6 +53,12 @@ class Detector:
             base[k] = (med, max(floor, 1.4826 * mad + 1e-6 + self.d["min_rel_spread"] * abs(med)))
         return base
 
+    def reset_cusum(self, ip):
+        """Called when a source gets mitigated: its CUSUM restarts from 0. Otherwise the latch
+        (raw >= 0.8 while S > cusum_h) keeps the score high by itself long after the source
+        was limited (after-run S3 B5: raw stuck at 0.8 for ~40 s at 2-6 pkt/s)."""
+        self.cusum.pop(ip, None)
+
     def update(self, state, quality=1.0):
         t, dt = state["t"], state["dt"]
         feats = {ip: self._features(s) for ip, s in state["sources"].items()}

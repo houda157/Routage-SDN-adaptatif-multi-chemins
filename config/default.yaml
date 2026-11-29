@@ -113,7 +113,9 @@ mitigation:              # B5
   act_score: 0.9         # only high-confidence sources are limited
   meter_rate_kbps: 1000  # rate limit before full drop
   drop_after_s: 10       # still suspect after this -> drop
-  release_after_s: 30    # remove gradually when evidence disappears
+  release_after_s: 15    # remove gradually when evidence disappears. Was 30: runs measure
+                         # 100 s and with tau_down = 15 s a 30 s calm streak was never reached
+                         # (after-run S3 B5: longest calm streak 18 s, nothing ever released)
 
 feedback:                # B6 (owner: M2): agents = tools/probe_agent.py, logic = sdn_mp/feedback.py
   probe_interval_s: 0.5  # one ping every 0.5 s per agent

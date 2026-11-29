@@ -129,3 +129,38 @@ def test_warmup_starts_at_first_flow_and_skips_the_tcp_ramp():
     assert det.t_start == 0 and det.base is not None
     assert flagged == set(), "legit hosts at their normal rate must not be flagged"
     assert min(det.warm["pkt_rate"]) == 230.0, "the ramp (first 10 s) must not be in the baseline"
+
+
+def test_dropped_source_that_goes_silent_is_released():
+    """after-run S4 B5: after the drop the attacker's rules expired, it vanished from the
+    scores and decide() never looked at it again: no release was possible."""
+    from sdn_mp import mitigation
+    cfg = load_variant("B5")
+    mem = {}
+    hot = {ATT: {"score": 0.95, "confirmed": True, "suspect": True}}
+    assert mitigation.decide(hot, 0, mem, cfg) == {ATT: "meter"}
+    assert mitigation.decide(hot, 10, mem, cfg) == {ATT: "drop"}
+    released_at = None
+    for t in range(11, 60):
+        if mitigation.decide({}, t, mem, cfg).get(ATT) == "release":   # silent: not scored at all
+            released_at = t
+            break
+    assert released_at == 11 + cfg["mitigation"]["release_after_s"]
+    assert ATT not in mem["mitigated"]
+    assert cfg["mitigation"]["release_after_s"] == 15
+
+
+def test_mitigation_resets_the_cusum_of_the_source():
+    """after-run S3 B5: the CUSUM latch held raw at 0.8 for ~40 s while the metered source
+    sent 2-6 pkt/s. When a source gets mitigated its CUSUM restarts from 0."""
+    cfg = load_variant("B5")
+    pipe = Pipeline(T1, cfg)
+    pipe.detector.cusum[ATT] = 50.0
+    pipe.detector.cusum["10.0.0.1"] = 7.0
+    pipe.detector.update = lambda state, q=1.0: {
+        ATT: {"suspect": True, "score": 0.95, "raw": 1.0, "confirmed": True},
+        "10.0.0.1": {"suspect": False, "score": 0.1, "raw": 0.1, "confirmed": False}}
+    dec = pipe.step(_pipe_state([(ATT, A, 8e6), ("10.0.0.1", B, 2e6)]))
+    assert dec["mitigation"] == {ATT: "meter"}
+    assert ATT not in pipe.detector.cusum
+    assert pipe.detector.cusum["10.0.0.1"] == 7.0, "other sources keep their CUSUM"
