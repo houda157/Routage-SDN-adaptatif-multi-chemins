@@ -120,7 +120,8 @@ class Pipeline:
         timings["optimize"] = time.perf_counter() - t3
 
         t4 = time.perf_counter()
-        mit = mitigation.decide(scores, state["t"], self.mem, self.cfg, state, self.servers)             if self.f["mitigation"] else {}
+        mit = mitigation.decide(scores, state["t"], self.mem, self.cfg, state, self.servers) \
+            if self.f["mitigation"] else {}
         for ip, action in mit.items():
             if action in ("meter", "drop"):
                 self.detector.reset_cusum(ip)
