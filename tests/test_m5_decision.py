@@ -122,3 +122,16 @@ def test_all_runs_skips_smoke_and_pre_freeze(tmp_path):
     assert len(rows) == 1
     rel = os.path.relpath(rows[0]["run_dir"], str(tmp_path / "res"))
     assert "smoke" not in rel and "pre_freeze" not in rel
+
+
+def test_phi3_does_not_overflow_on_a_huge_utilisation():
+    """after-run S3: OverflowError('math range error') from phi3 failed 5 whole cycles."""
+    import math
+    from sdn_mp import cost
+    c = load_variant("B5")["cost"]
+    assert c["phi"] == "phi3"
+    v = cost.phi(1e6, c)
+    assert math.isfinite(v) and v == math.exp(50.0) - 1.0
+    assert cost.phi(0.95, c) == math.exp(c["phi3_k"] * (0.95 - c["phi3_u0"])) - 1.0   # unchanged below the clamp
+    link = {"util": 1e6, "delay_ms": 2.5, "loss": 0.0, "q": 1.0}
+    assert math.isfinite(cost.link_cost(link, c))
