@@ -180,7 +180,11 @@ def controller_metrics(run_dir, meta, cfg, topo, roles):
             fm.append(ctl.get("flow_mod_rate", 0.0))
             pin.append(ctl.get("packet_in_rate", 0.0))
             attack_on = attack_start is not None and t >= attack_start
-            for ip, s in (rec.get("info", {}).get("scores") or {}).items():
+            info = rec.get("info", {})
+            # B0-B2 log the detector scores in observe-only mode (detector_acts false): they are
+            # not that variant's detection, so they stay out of its detection metrics
+            scores = (info.get("scores") or {}) if info.get("detector_acts", True) else {}
+            for ip, s in scores.items():
                 sus = bool(s.get("suspect"))
                 if ip in attackers:
                     if sus and attack_on and first_suspect is None:
