@@ -8,6 +8,15 @@
 Split (no leakage, section 9): by default the model is trained on every scenario EXCEPT
 --holdout (default S7, the pulsing attack it never saw) and tested on it; warm-up rows are
 dropped. --split seed instead trains on seeds 1-2 and tests on seed 3.
+--split runs holds out --test-frac (default 1/8) of the RUNS (topo/scenario/variant/seed), drawn
+per scenario with --seed so the test runs keep the scenario mix of the training runs; rows of
+one run are never on both sides:
+
+    python ml/train.py --split runs --test-frac 0.125 --seed 0
+    python ml/train.py --split runs --drop-features src_diversity,pkt_per_flow,pkt_rate
+
+--drop-features trains without the listed columns (study of feature dependence). Such a model
+does not match config detector.features, so it is for analysis only, not for the controller.
 Reported: precision, recall, FPR, PR-AUC, Brier score, ECE (calibration), inference time per
 row, model size. The model is a pickled LGBMClassifier whose feature order is
 config detector.features; sdn_mp/detector.py loads it when detector.type = lgbm.
@@ -85,6 +94,29 @@ def _group_key(df):
             + df["variant"].astype(str) + "|" + df["seed"].astype(str))
 
 
+def split_runs(df, test_frac, seed):
+    """Grouped, scenario-stratified run split: True for the rows of the test runs.
+
+    Each scenario gives test_frac of its runs (largest-remainder rounding so the total is
+    round(n_runs * test_frac)); runs are drawn at random with `seed`. Whole runs only.
+    """
+    import numpy as np
+    rng = np.random.default_rng(seed)
+    gk = _group_key(df)
+    runs = df.assign(_gk=gk).groupby("_gk")["scenario"].first()
+    by_scn = {s: sorted(r.index) for s, r in runs.groupby(runs)}
+    quota = {s: len(r) * test_frac for s, r in by_scn.items()}
+    n = {s: int(q) for s, q in quota.items()}
+    left = int(round(len(runs) * test_frac)) - sum(n.values())
+    order = sorted(quota, key=lambda s: (-(quota[s] - n[s]), rng.random()))
+    for s in order[:max(left, 0)]:
+        n[s] += 1
+    test = set()
+    for s, r in by_scn.items():
+        test.update(rng.permutation(r)[:n[s]])
+    return gk.isin(test)
+
+
 def split_calibration(df):
     """Grouped calibration split: one whole seed if possible, else ~20 % of runs by stable hash.
 
@@ -131,15 +163,23 @@ def choose_calibrator(base, cal_df, method):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="ml/data/local.csv")
-    ap.add_argument("--split", choices=["scenario", "seed"], default="scenario")
+    ap.add_argument("--split", choices=["scenario", "seed", "runs"], default="scenario")
     ap.add_argument("--holdout", default="S7", help="scenario kept for the test (split=scenario)")
     ap.add_argument("--test-public", default=None, help="converted InSDN / CIC CSV (ml/convert_public.py)")
+    ap.add_argument("--test-frac", type=float, default=0.125, help="share of runs tested (split=runs)")
+    ap.add_argument("--drop-features", default="", help="comma list of features left out")
     ap.add_argument("--out", default="ml/model.pkl")
-    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--seed", type=int, default=1, help="model seed, and run draw for split=runs")
     ap.add_argument("--calibration", choices=["auto", "isotonic", "platt", "none"], default="none",
                     help="probability calibration; 'none' because the raw score is already "
                          "well calibrated here (isotonic/platt raise the S7 ECE)")
     a = ap.parse_args()
+    global FEATURES
+    drop = [f.strip() for f in a.drop_features.split(",") if f.strip()]
+    unknown = sorted(set(drop) - set(FEATURES))
+    if unknown:
+        sys.exit(f"--drop-features: unknown feature(s) {unknown}; known: {FEATURES}")
+    FEATURES = [f for f in FEATURES if f not in drop]
 
     import pandas as pd
 
@@ -149,6 +189,10 @@ def main():
         test_mask = df["scenario"] == a.holdout
         if not test_mask.any():
             sys.exit(f"no rows for holdout scenario {a.holdout}; use --holdout or --split seed")
+    elif a.split == "runs":
+        if not 0 < a.test_frac < 1:
+            sys.exit("--test-frac must be in (0, 1)")
+        test_mask = split_runs(df, a.test_frac, a.seed)
     else:
         test_mask = df["seed"] == df["seed"].max()
     tr, te = df[~test_mask], df[test_mask]
@@ -182,7 +226,14 @@ def main():
     test_raw = evaluate(model, te[FEATURES], te["label"].values) if len(te) else None
     test_cal = evaluate(model, te[FEATURES], te["label"].values,
                         calibrator=calibrator) if len(te) else None
-    card = {"features": FEATURES, "split": a.split, "holdout": a.holdout if a.split == "scenario" else "last seed",
+    holdout = {"scenario": a.holdout, "seed": "last seed",
+               "runs": f"{a.test_frac:g} of runs, seed {a.seed}"}[a.split]
+    test_runs = sorted(_group_key(te).unique())
+    card = {"features": FEATURES, "dropped_features": drop, "split": a.split, "holdout": holdout,
+            "train_runs": int(_group_key(tr).nunique()), "test_runs": len(test_runs),
+            "test_runs_attack": int(te.groupby(_group_key(te))["label"].max().sum()) if len(te) else 0,
+            "train_runs_attack": int(tr.groupby(_group_key(tr))["label"].max().sum()),
+            "test_run_ids": test_runs,
             "train_rows": int(len(tr)), "train_positives": pos, "train_s": round(train_s, 2),
             "model_kb": round(os.path.getsize(a.out) / 1024, 1),
             "importance": dict(zip(FEATURES, map(int, model.feature_importances_))),
