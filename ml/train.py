@@ -13,6 +13,7 @@ row, model size. The model is a pickled LGBMClassifier whose feature order is
 config detector.features; sdn_mp/detector.py loads it when detector.type = lgbm.
 """
 import argparse
+import hashlib
 import json
 import os
 import pickle
@@ -23,6 +24,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO)
 
 from sdn_mp.config import load_config  # noqa: E402
+from ml.inference import Calibrator  # noqa: E402
 
 FEATURES = load_config()["detector"]["features"]
 
@@ -38,12 +40,14 @@ def ece(y, p, bins=10):
     return float(e)
 
 
-def evaluate(model, X, y, threshold=0.5):
+def evaluate(model, X, y, threshold=0.5, calibrator=None):
     import numpy as np
     from sklearn.metrics import average_precision_score, brier_score_loss, confusion_matrix
     t = time.perf_counter()
     p = model.predict_proba(X)[:, 1]
     per_row_us = (time.perf_counter() - t) / max(len(X), 1) * 1e6
+    if calibrator is not None:
+        p = calibrator.transform(p)
     pred = (p >= threshold).astype(int)
     tn, fp, fn, tp = confusion_matrix(y, pred, labels=[0, 1]).ravel()
     out = {"rows": int(len(y)), "positives": int(np.sum(y)),
@@ -56,6 +60,60 @@ def evaluate(model, X, y, threshold=0.5):
     return out
 
 
+def build_model(seed, scale_pos_weight):
+    import lightgbm as lgb
+    return lgb.LGBMClassifier(n_estimators=200, num_leaves=15, learning_rate=0.05, min_child_samples=20,
+                              scale_pos_weight=scale_pos_weight, random_state=seed, verbose=-1)
+
+
+def _group_key(df):
+    return (df["topo"].astype(str) + "|" + df["scenario"].astype(str) + "|"
+            + df["variant"].astype(str) + "|" + df["seed"].astype(str))
+
+
+def split_calibration(df):
+    """Grouped calibration split: one whole seed if possible, else ~20 % of runs by stable hash.
+
+    Never split rows: consecutive seconds of the same run leak into each other (section 9).
+    """
+    if df["seed"].nunique() >= 2:
+        last = sorted(df["seed"].unique())[-1]
+        return df["seed"] == last
+    gk = _group_key(df)
+    return gk.map(lambda s: int(hashlib.md5(s.encode()).hexdigest(), 16) % 5 == 0)
+
+
+def choose_calibrator(base, cal_df, method):
+    """Fit the calibrator on held-out runs; `auto` picks none/isotonic/platt by GROUPED CV.
+
+    Calibration can HURT when the raw scores are already well calibrated, so a method is kept
+    only if it lowers the out-of-fold ECE by at least 10 %; otherwise we fall back to identity.
+    """
+    p = base.predict_proba(cal_df[FEATURES].values)[:, 1]
+    y = cal_df["label"].values
+    if method != "auto":
+        return Calibrator.fit(p, y, method)
+    gk = _group_key(cal_df)
+    fold = gk.map(lambda s: int(hashlib.md5(s.encode()).hexdigest(), 16) % 4).values
+
+    def cv_ece(m):
+        es = []
+        for k in range(4):
+            msk = fold == k
+            if not msk.any() or msk.all() or len(set(y[~msk])) < 2:
+                continue
+            c = Calibrator.fit(p[~msk], y[~msk], m)
+            es.append(ece(y[msk], c.transform(p[msk])))
+        return sum(es) / len(es) if es else float("inf")
+
+    best_e, best_m = cv_ece("none"), "none"
+    for m in ("isotonic", "platt"):
+        e = cv_ece(m)
+        if e < best_e * 0.9:
+            best_e, best_m = e, m
+    return Calibrator.fit(p, y, best_m)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="ml/data/local.csv")
@@ -64,9 +122,11 @@ def main():
     ap.add_argument("--test-public", default=None, help="converted InSDN / CIC CSV (ml/convert_public.py)")
     ap.add_argument("--out", default="ml/model.pkl")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--calibration", choices=["auto", "isotonic", "platt", "none"], default="none",
+                    help="probability calibration; 'none' because the raw score is already "
+                         "well calibrated here (isotonic/platt raise the S7 ECE)")
     a = ap.parse_args()
 
-    import lightgbm as lgb
     import pandas as pd
 
     df = pd.read_csv(a.data)
@@ -81,24 +141,51 @@ def main():
     if tr["label"].nunique() < 2:
         sys.exit("the training part has only one class: add attack runs (S4, S5, S7) to results/")
     pos = max(int(tr["label"].sum()), 1)
-    model = lgb.LGBMClassifier(n_estimators=200, num_leaves=15, learning_rate=0.05, min_child_samples=20,
-                               scale_pos_weight=(len(tr) - pos) / pos, random_state=a.seed, verbose=-1)
+    weight = (len(tr) - pos) / pos
+
+    # ---- calibrator: fit on held-out RUNS, never on the test split ----
+    cal_mask = split_calibration(tr) if a.calibration != "none" else tr["label"] < 0
+    fit_mask = ~cal_mask
+    if cal_mask.any() and (tr.loc[fit_mask, "label"].nunique() < 2 or tr.loc[cal_mask, "label"].nunique() < 2):
+        cal_mask, fit_mask = tr["label"] < 0, tr["label"] >= 0
+    calibrator = Calibrator("none", None)
+    if cal_mask.any():
+        base = build_model(a.seed, (len(tr.loc[fit_mask]) - max(int(tr.loc[fit_mask, "label"].sum()), 1))
+                                        / max(int(tr.loc[fit_mask, "label"].sum()), 1))
+        base.fit(tr.loc[fit_mask, FEATURES].values, tr.loc[fit_mask, "label"].values)
+        calibrator = choose_calibrator(base, tr.loc[cal_mask], a.calibration)
+
+    model = build_model(a.seed, weight)
     t = time.perf_counter()
     model.fit(tr[FEATURES].values, tr["label"].values)
     train_s = time.perf_counter() - t
-    os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
+    out_dir = os.path.dirname(a.out) or "."
+    os.makedirs(out_dir, exist_ok=True)
     with open(a.out, "wb") as f:
         pickle.dump(model, f)
+    cal_path = os.path.join(out_dir, "calibration.pkl")
+    calibrator.save(cal_path)
+    test_raw = evaluate(model, te[FEATURES].values, te["label"].values) if len(te) else None
+    test_cal = evaluate(model, te[FEATURES].values, te["label"].values,
+                        calibrator=calibrator) if len(te) else None
     card = {"features": FEATURES, "split": a.split, "holdout": a.holdout if a.split == "scenario" else "last seed",
             "train_rows": int(len(tr)), "train_positives": pos, "train_s": round(train_s, 2),
             "model_kb": round(os.path.getsize(a.out) / 1024, 1),
             "importance": dict(zip(FEATURES, map(int, model.feature_importances_))),
-            "test_local": evaluate(model, te[FEATURES].values, te["label"].values) if len(te) else None}
+            "calibration": {"method": calibrator.method, "path": os.path.basename(cal_path),
+                            "fit_rows": int(cal_mask.sum()),
+                            "ece_before": test_raw["ece"] if test_raw else None,
+                            "ece_after": test_cal["ece"] if test_cal else None,
+                            "brier_before": test_raw["brier"] if test_raw else None,
+                            "brier_after": test_cal["brier"] if test_cal else None},
+            "test_local": test_raw, "test_local_calibrated": test_cal}
     if a.test_public:
         pub = pd.read_csv(a.test_public)
-        card["test_public"] = {"file": os.path.basename(a.test_public),
-                               **evaluate(model, pub[FEATURES].values, pub["label"].values)}
-    with open(os.path.join(os.path.dirname(a.out) or ".", "model_card.json"), "w") as f:
+        X, y = pub[FEATURES].values, pub["label"].values
+        card["test_public"] = {"file": os.path.basename(a.test_public), **evaluate(model, X, y)}
+        card["test_public_calibrated"] = {"file": os.path.basename(a.test_public),
+                                          **evaluate(model, X, y, calibrator=calibrator)}
+    with open(os.path.join(out_dir, "model_card.json"), "w") as f:
         json.dump(card, f, indent=2)
     print(json.dumps(card, indent=2))
 

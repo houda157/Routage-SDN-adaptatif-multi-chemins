@@ -72,6 +72,8 @@ def main():
     a = ap.parse_args()
     runs = [os.path.dirname(p) for p in glob.glob(os.path.join(a.results, "**", "meta.json"), recursive=True)
             if os.path.exists(os.path.join(os.path.dirname(p), "DONE"))]
+    # smoke runs reuse the campaign keys and would bias the training set (same as analysis/metrics.py)
+    runs = [r for r in runs if "smoke" not in os.path.relpath(r, a.results).split(os.sep)]
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     n = pos = 0
     with open(a.out, "w", newline="") as f:

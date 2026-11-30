@@ -98,13 +98,13 @@ def hypotheses(rows):
                 if not seeds:
                     continue
                 if y is None:      # absolute check (H6): p95 cycle time vs Δ
-                    vals = [by[(topo, sc, x, "", s)][metric] for s in seeds]
+                    vals = [by[(topo, sc, x, "", s)].get(metric) for s in seeds]
                     mu, ci, n = mean_ci(vals)
                     delta_ms = 1000.0
                     verdict = "supported" if ok(mu) and mu + (ci if ok(ci) else 0) < delta_ms else "check"
                     lines.append(f"| {hid} | {claim} | {topo} {sc} | {metric} ({x}) | {mu:.2f} ± {ci:.2f} ms vs Δ = {delta_ms:.0f} ms | {n} | {verdict} |")
                     continue
-                diffs = [by[(topo, sc, x, "", s)][metric] - by[(topo, sc, y, "", s)][metric]
+                diffs = [by[(topo, sc, x, "", s)].get(metric) - by[(topo, sc, y, "", s)].get(metric)
                          for s in seeds if (topo, sc, y, "", s) in by
                          and ok(by[(topo, sc, x, "", s)].get(metric)) and ok(by[(topo, sc, y, "", s)].get(metric))]
                 if not diffs:
@@ -112,7 +112,7 @@ def hypotheses(rows):
                 mu, ci, n = mean_ci(diffs)
                 if sign == 0:
                     verdict = "supported" if all(abs(d) < 1e-9 for d in diffs) and \
-                        all(by[(topo, sc, x, "", s)][metric] == 0 for s in seeds) else "contradicted"
+                        all(by[(topo, sc, x, "", s)].get(metric) == 0 for s in seeds) else "contradicted"
                 elif not ok(ci):
                     verdict = "inconclusive (1 seed)"
                 else:
