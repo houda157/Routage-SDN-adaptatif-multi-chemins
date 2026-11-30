@@ -120,6 +120,8 @@ feedback:                # B6 (owner: M2): agents = tools/probe_agent.py, logic 
   agent_timeout_s: 12    # older report -> ignored, never acted on (2 windows + margin)
   mad_z_threshold: 3.5   # robust z-score of (observed - predicted RTT) for "degraded path"
   mad_floor_ms: 1.0      # MAD floor: a perfectly stable RTT does not make z explode
+  excess_ms_threshold: 50.0  # absolute rise over the pair's median residual: catches a hidden
+                         # delay step the MAD dilutes (S11). 0 = off. Tunable in sweep.py
   loss_threshold: 0.1    # or more than 10 % probe loss
   min_history: 3         # healthy windows needed before judging a pair
   history: 30            # residuals kept per pair

@@ -9,8 +9,11 @@ $SDN_FEEDBACK_DIR/<host>.jsonl. Each cycle, apply():
   3. compares the observed RTT p95 with the RTT the controller PREDICTS for that pair's
      current path (2 x sum of link delays + host links): residual = observed - predicted,
   4. robust z-score of the residual against the pair's own history (median / MAD),
+  4b. an ABSOLUTE excess over that median also counts as a delay degradation, so a hidden
+      +30 ms step is not diluted by the MAD of normal queueing (the counters gate still
+      applies: high utilisation already explains RTT),
   5. when z > mad_z_threshold for confirm_windows windows AND the counters do NOT already
-     explain it (every link of the path under counter_util_max) AND the agents agree
+      explain it (every link of the path under counter_util_max) AND the agents agree
      (a link is degraded only if a MAJORITY of the fresh agents crossing it say so, and at
      least min(min_agreeing_agents, agents on that link)): one lying agent among healthy
      ones changes nothing (scenario S10). Then it raises the
@@ -80,6 +83,7 @@ def apply(state, mem, cfg):
         mem["fb_streak"] = {}     # pair -> consecutive degraded windows
         mem["fb_u"] = {}          # link -> uncertainty raised by feedback
         mem["fb_seen"] = {}       # pair -> t of the last record used
+        mem["fb_excess"] = {}     # pair -> last absolute excess over its median residual
     now = state["t"]
     if not state.get("feedback"):
         recs = mem["fb_reader"].poll()
@@ -119,18 +123,26 @@ def apply(state, mem, cfg):
         res = rtt - predicted
         hist = mem["fb_hist"].setdefault(pair, [])
         z = 0.0
+        med = 0.0
         if len(hist) >= fb["min_history"]:
             med = statistics.median(hist)
             mad = statistics.median([abs(h - med) for h in hist])
             z = (res - med) / (1.4826 * mad + fb["mad_floor_ms"])
+        excess = res - med if len(hist) >= fb["min_history"] else 0.0
         counters_explain = max(state["links"][l]["util"] for l in links) >= fb["counter_util_max"]
-        bad = (z > fb["mad_z_threshold"] or (loss or 0.0) > fb["loss_threshold"]) and not counters_explain
+        # A delay step can be diluted by the MAD of normal queueing, so an absolute excess over
+        # the pair's median is a second signal. The counters gate still applies (path max util):
+        # high utilisation already explains RTT, so this only catches hidden delay like S11.
+        delay_bad = fb.get("excess_ms_threshold", 0.0) > 0 and excess > fb["excess_ms_threshold"]
+        z_or_loss_bad = z > fb["mad_z_threshold"] or (loss or 0.0) > fb["loss_threshold"]
+        bad = (delay_bad or z_or_loss_bad) and not counters_explain
         if not bad:
             hist.append(res)
             del hist[:-fb["history"]]
         mem["fb_streak"][pair] = mem["fb_streak"].get(pair, 0) + 1 if bad else 0
-        r.update(used=True, predicted_ms=predicted, residual_ms=res, z=z, degraded=bad,
-                 counters_explain=counters_explain, why="ok")
+        mem["fb_excess"][pair] = excess
+        r.update(used=True, predicted_ms=predicted, residual_ms=res, z=z, excess_ms=excess,
+                 degraded=bad, counters_explain=counters_explain, why="ok")
         for l in links:
             on_link.setdefault(l, set()).add(pair)
             if mem["fb_streak"][pair] >= fb["confirm_windows"]:
@@ -139,7 +151,9 @@ def apply(state, mem, cfg):
     degraded_links = set()
     for l, bad in bad_on_link.items():
         n = len(on_link[l])
-        if len(bad) >= min(fb["min_agreeing_agents"], n) and 2 * len(bad) > n:
+        # ABSOLUTE minimum (not min(min_agreeing, n)): a single agent, however wrong or
+        # malicious, can never flip a link on its own (S10 outvoting, section 26).
+        if len(bad) >= fb["min_agreeing_agents"] and 2 * len(bad) > n:
             degraded_links.add(l)
 
     # raise / decay the feedback uncertainty per link

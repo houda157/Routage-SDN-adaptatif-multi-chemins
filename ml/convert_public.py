@@ -23,19 +23,22 @@ import argparse
 import csv
 import math
 import os
+import sys
 from collections import defaultdict
 from datetime import datetime
 
 ALIASES = {
-    "src": ["src ip", "source ip"],
-    "dst": ["dst ip", "destination ip"],
-    "dport": ["dst port", "destination port"],
-    "ts": ["timestamp"],
-    "dur": ["flow duration"],
-    "pkts": ["tot fwd pkts", "total fwd packets"],
-    "bytes": ["totlen fwd pkts", "total length of fwd packets"],
-    "label": ["label"],
+    "src": ["src ip", "source ip", "source"],
+    "dst": ["dst ip", "destination ip", "destination"],
+    "dport": ["dst port", "destination port", "dport"],
+    "ts": ["timestamp", "start time", "flow start time", "time"],
+    "dur": ["flow duration", "duration"],
+    "pkts": ["tot fwd pkts", "total fwd packets", "fwd packets", "tot fwd packets"],
+    "bytes": ["totlen fwd pkts", "total length of fwd packets", "fwd bytes", "tot fwd bytes",
+              "total fwd bytes", "totlen fwd bytes"],
+    "label": ["label", "class"],
 }
+DUR_SCALE = {"us": 1e6, "ms": 1e3, "s": 1.0}   # raw unit -> seconds divisor
 BENIGN = {"benign", "normal"}
 FORMATS = ["%d/%m/%Y %I:%M:%S %p", "%d/%m/%Y %H:%M:%S", "%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S",
            "%d/%m/%Y %H:%M", "%m/%d/%Y %H:%M", "%m/%d/%Y %I:%M:%S %p"]
@@ -56,7 +59,11 @@ def parse_ts(v):
 
 
 def columns(header):
-    norm = {h.strip().lower(): h for h in header}
+    norm = {}
+    for h in header:
+        if h is None:
+            continue
+        norm[h.replace("\ufeff", "").strip().lower()] = h
     out = {}
     for k, names in ALIASES.items():
         for n in names:
@@ -75,24 +82,31 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--window", type=float, default=1.0)
     ap.add_argument("--max-rows", type=int, default=0, help="stop after this many flows per file (0 = all)")
+    ap.add_argument("--dur-unit", choices=sorted(DUR_SCALE), default="us",
+                    help="unit of the 'Flow Duration' column (CICFlowMeter = us)")
     a = ap.parse_args()
+    scale = DUR_SCALE[a.dur_unit]
     acc = defaultdict(lambda: {"pkts": 0.0, "bytes": 0.0, "new": 0, "active": 0, "dsts": set(), "bad": 0})
     n_flows = 0
     for path in a.csv:
-        with open(path, newline="", encoding="utf-8", errors="replace") as f:
+        truncated = False
+        with open(path, newline="", encoding="utf-8-sig", errors="replace") as f:
             dr = csv.DictReader(f)
             col = columns(dr.fieldnames or [])
             for i, row in enumerate(dr):
                 if a.max_rows and i >= a.max_rows:
+                    truncated = True
                     break
                 try:
                     t0 = parse_ts(row[col["ts"]])
-                    dur = max(float(row[col["dur"]]) / 1e6, 1e-3)          # microseconds -> s
+                    dur_raw = float(row[col["dur"]])
                     pk, by = float(row[col["pkts"]]), float(row[col["bytes"]])
                 except (TypeError, ValueError):
                     continue
-                if t0 is None or math.isnan(pk) or math.isnan(by):
+                if t0 is None or not (math.isfinite(t0) and math.isfinite(dur_raw)
+                                      and math.isfinite(pk) and math.isfinite(by)):
                     continue
+                dur = max(dur_raw / scale, 1e-3)                        # -> seconds
                 src, dst, dport = row[col["src"]].strip(), row[col["dst"]].strip(), row[col["dport"]].strip()
                 bad = row[col["label"]].strip().lower() not in BENIGN
                 w0, w1 = int(t0 // a.window), int((t0 + dur) // a.window)
@@ -107,6 +121,8 @@ def main():
                     s["bad"] += bad
                 acc[(src, w0)]["new"] += 1
                 n_flows += 1
+        if truncated:
+            print(f"warning: {path}: stopped after {a.max_rows} flows (--max-rows)", file=sys.stderr)
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     pos = 0
     with open(a.out, "w", newline="") as f:
