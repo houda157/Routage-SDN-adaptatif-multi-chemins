@@ -50,3 +50,31 @@ def test_rate_limit_off_and_broken_flows_still_rerouted():
         assert len(dec["changes"]) == 3 and all(p != A for p in dec["changes"].values())
     finally:
         TOPO.set_link_up("s2", "s6", True)
+
+
+def test_repair_moves_the_smallest_flow_to_its_next_candidate():
+    links = links_state()
+    demand = {"big": 6e6, "small": 4e6}                  # 10 Mbit/s on A (usable 8.5)
+    assign = {"big": A, "small": A}
+    cands = {"big": [A, B, C], "small": [A, B, C]}
+    out, before, after = optimizer.repair_capacity(assign, cands, demand, links, rho=0.85)
+    assert before == 2 and after == 0                    # s1-s2 and s2-s6 over, then none
+    assert out == {"big": A, "small": B}
+
+
+def test_repair_reports_violations_it_cannot_fix():
+    links = links_state()
+    demand = {"f": 20e6}                                 # no path carries 20 Mbit/s
+    out, before, after = optimizer.repair_capacity({"f": A}, {"f": [A, B, C]}, demand, links, rho=0.85)
+    assert before == 2 and after >= 1                    # stops once every candidate was tried
+
+
+def test_lp_logs_violations_before_and_after_repair():
+    pytest.importorskip("pulp")
+    cfg = load_variant("B2-LP")
+    flows = {f"f{i}": {"bps": 3.5e6, "path": A} for i in range(6)}       # 21 Mbit/s on 38 Mbit/s
+    cands = {k: [A, B, C] for k in flows}
+    out = optimizer.lp(flows, cands, links_state(), {}, cfg)
+    assert set(optimizer.LAST_REPAIR) == {"violations_before", "violations_after"}
+    assert optimizer.LAST_REPAIR["violations_after"] == 0
+    assert not optimizer.violations(out, {k: 3.5e6 for k in flows}, links_state(), cfg["controller"]["rho"])

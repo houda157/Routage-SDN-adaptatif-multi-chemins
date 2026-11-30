@@ -110,7 +110,7 @@ class Pipeline:
         self.last_costs = costs
         timings["cost"] = time.perf_counter() - t2
 
-        changes, opt_kind = self.reroute_broken(state), None
+        changes, opt_kind, repair = self.reroute_broken(state), None, None
         t3 = time.perf_counter()
         if self.f["reoptimize"] and state["flows"] and not self._may_recompute(state["t"]):
             opt_kind = "skipped(rate)"
@@ -127,7 +127,9 @@ class Pipeline:
                     cands[key] = [p]       # only its current path: counted as load, never moved
                     continue
                 cands[key] = paths.k_paths(g, p[0], p[-1], k, forbidden) or paths.k_paths(g, p[0], p[-1], k)
+            optimizer.LAST_REPAIR.clear()
             proposed, opt_kind = optimizer.assign(state["flows"], cands, state["links"], link_risk, self.cfg)
+            repair = dict(optimizer.LAST_REPAIR) or None
             moves = guard.filter_moves(proposed, state["flows"], costs, state["t"], self.mem, self.cfg)
             for key in moves:
                 self.mem.setdefault("last_move", {})[key] = state["t"]
@@ -144,6 +146,7 @@ class Pipeline:
         timings["mitigation"] = time.perf_counter() - t4
 
         info.update(scores=scores, detector_acts=detector_acts, link_risk=link_risk, costs=costs, optimizer=opt_kind,
+                    capacity_repair=repair,
                     control_risk=risk.control_risk(state, self.cfg), quality=quality,
                     mitigation_vetoes=list(self.mem.get("vetoes", [])) if self.f["mitigation"] else [],
                     feedback_degraded=list(self.mem.get("fb_degraded", [])) if self.f["feedback"] else [])
