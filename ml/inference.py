@@ -97,13 +97,28 @@ class Predictor:
             cal = Calibrator.load(calibration_path)
         return cls(model, cal)
 
+    def _columns(self):
+        """Feature names the model was fitted with (train.py fits on a DataFrame), else None."""
+        names = getattr(self.model, "feature_names_in_", None)
+        return [str(c) for c in names] if names is not None else None
+
     def _matrix(self, rows):
+        """Rows in FEATURES order, as a DataFrame with the training column names when the model
+        has them: a bare array makes sklearn warn "X does not have valid feature names"."""
         if isinstance(rows, np.ndarray):
-            return rows
-        rows = list(rows)
-        if rows and isinstance(rows[0], dict):
-            return np.array([[float(r.get(f, 0.0)) for f in FEATURES] for r in rows], dtype=float)
-        return np.asarray(rows, dtype=float)
+            X = rows
+        else:
+            rows = list(rows)
+            if rows and isinstance(rows[0], dict):
+                X = np.array([[float(r.get(f, 0.0)) for f in FEATURES] for r in rows], dtype=float)
+            else:
+                X = np.asarray(rows, dtype=float)
+        X = np.atleast_2d(X)
+        cols = self._columns()
+        if cols is None:
+            return X
+        import pandas as pd
+        return pd.DataFrame(X, columns=cols)
 
     def predict_raw(self, rows):
         return self.model.predict_proba(self._matrix(rows))[:, 1]

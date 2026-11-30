@@ -89,7 +89,7 @@ def choose_calibrator(base, cal_df, method):
     Calibration can HURT when the raw scores are already well calibrated, so a method is kept
     only if it lowers the out-of-fold ECE by at least 10 %; otherwise we fall back to identity.
     """
-    p = base.predict_proba(cal_df[FEATURES].values)[:, 1]
+    p = base.predict_proba(cal_df[FEATURES])[:, 1]
     y = cal_df["label"].values
     if method != "auto":
         return Calibrator.fit(p, y, method)
@@ -152,12 +152,12 @@ def main():
     if cal_mask.any():
         base = build_model(a.seed, (len(tr.loc[fit_mask]) - max(int(tr.loc[fit_mask, "label"].sum()), 1))
                                         / max(int(tr.loc[fit_mask, "label"].sum()), 1))
-        base.fit(tr.loc[fit_mask, FEATURES].values, tr.loc[fit_mask, "label"].values)
+        base.fit(tr.loc[fit_mask, FEATURES], tr.loc[fit_mask, "label"].values)
         calibrator = choose_calibrator(base, tr.loc[cal_mask], a.calibration)
 
     model = build_model(a.seed, weight)
     t = time.perf_counter()
-    model.fit(tr[FEATURES].values, tr["label"].values)
+    model.fit(tr[FEATURES], tr["label"].values)
     train_s = time.perf_counter() - t
     out_dir = os.path.dirname(a.out) or "."
     os.makedirs(out_dir, exist_ok=True)
@@ -165,8 +165,8 @@ def main():
         pickle.dump(model, f)
     cal_path = os.path.join(out_dir, "calibration.pkl")
     calibrator.save(cal_path)
-    test_raw = evaluate(model, te[FEATURES].values, te["label"].values) if len(te) else None
-    test_cal = evaluate(model, te[FEATURES].values, te["label"].values,
+    test_raw = evaluate(model, te[FEATURES], te["label"].values) if len(te) else None
+    test_cal = evaluate(model, te[FEATURES], te["label"].values,
                         calibrator=calibrator) if len(te) else None
     card = {"features": FEATURES, "split": a.split, "holdout": a.holdout if a.split == "scenario" else "last seed",
             "train_rows": int(len(tr)), "train_positives": pos, "train_s": round(train_s, 2),
@@ -181,7 +181,7 @@ def main():
             "test_local": test_raw, "test_local_calibrated": test_cal}
     if a.test_public:
         pub = pd.read_csv(a.test_public)
-        X, y = pub[FEATURES].values, pub["label"].values
+        X, y = pub[FEATURES], pub["label"].values
         card["test_public"] = {"file": os.path.basename(a.test_public), **evaluate(model, X, y)}
         card["test_public_calibrated"] = {"file": os.path.basename(a.test_public),
                                           **evaluate(model, X, y, calibrator=calibrator)}
