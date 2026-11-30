@@ -12,13 +12,15 @@ $SDN_FEEDBACK_DIR/<host>.jsonl. Each cycle, apply():
      link of the path, both directions (queue_delay_ms: u/(1-u) x packet transmission time,
      u clipped at queue_u_max, capped at the buffer drain time): residual = observed - predicted,
   4. robust z-score of the residual against the pair's own history (median / MAD),
-  5. when z > mad_z_threshold for confirm_windows windows AND the counters do NOT already
-     explain it (every link of the path under counter_util_max) AND the agents agree
-     (a link is degraded only if a MAJORITY of the fresh agents crossing it say so, and at
-     least min(min_agreeing_agents, agents on that link)): one lying agent among healthy
-     ones changes nothing (scenario S10). Then it raises the
-     uncertainty term of the links of that path: link["fb_u"] in [0, 1], used by
-     cost.link_cost as U_e = max(1 - q_e, fb_u). It decays when the path is healthy again.
+  5. a pair is BAD after confirm_windows windows with z > mad_z_threshold while the counters
+     do NOT already explain it (every link of the path under counter_util_max); it is HEALTHY
+     when its last judged window was fine,
+  6. per-link attribution: a link is degraded only if it is on the path of at least
+     min_agreeing_agents BAD pairs (absolute: a single agent never flips a link), they are a
+     majority of the fresh agents crossing it, and NO healthy pair crosses it (a link a healthy
+     pair uses is exonerated). One lying agent among healthy ones changes nothing (scenario
+     S10). Then it raises the uncertainty term of that link: link["fb_u"] in [0, 1], used by
+     cost.link_cost as U_e = max(1 - q_e, fb_u). It decays when the link is no longer blamed.
 Feedback NEVER touches the detector score or mitigation (section 7: agents can be noisy,
 compromised or wrong). Output in state["feedback"] (logged with the state, so replay works).
 """
@@ -128,6 +130,7 @@ def apply(state, mem, cfg):
         mem["fb_streak"] = {}     # pair -> consecutive degraded windows
         mem["fb_u"] = {}          # link -> uncertainty raised by feedback
         mem["fb_seen"] = {}       # pair -> t of the last record used
+        mem["fb_last"] = {}       # pair -> "ok" | "bad" | "counters": its last judged window
     now = state["t"]
     _record_util(state, mem, fb)
     if not state.get("feedback"):
@@ -136,6 +139,7 @@ def apply(state, mem, cfg):
 
     host_ms = 4 * cfg.get("experiment", {}).get("host_link_delay_ms", 0.5)
     on_link, bad_on_link = {}, {}       # link -> set of fresh agents / of agents saying "degraded"
+    healthy_links = set()               # links crossed by a pair whose last judged window was fine
     for pair, r in state["feedback"].items():
         r["age"] = now - r.get("t", 0.0)
         r["used"] = False
@@ -166,10 +170,7 @@ def apply(state, mem, cfg):
         if mem["fb_seen"].get(pair) == r.get("t"):
             r["why"] = "already used"
             r["used"] = True
-            for l in links:
-                on_link.setdefault(l, set()).add(pair)
-                if mem["fb_streak"].get(pair, 0) >= fb["confirm_windows"]:
-                    bad_on_link.setdefault(l, set()).add(pair)
+            _tally(pair, links, mem, fb, on_link, bad_on_link, healthy_links)
             continue
         mem["fb_seen"][pair] = r.get("t")
         res = rtt - predicted
@@ -186,25 +187,21 @@ def apply(state, mem, cfg):
             # 2-window confirmation of a real fault (after-run S11 B6: max streak 1).
             bad = False
             why = "counters explain"
+            mem["fb_last"][pair] = "counters"
         else:
             bad = z > fb["mad_z_threshold"] or (loss or 0.0) > fb["loss_threshold"]
             if not bad:
                 hist.append(res)
                 del hist[:-fb["history"]]
             mem["fb_streak"][pair] = mem["fb_streak"].get(pair, 0) + 1 if bad else 0
+            mem["fb_last"][pair] = "bad" if bad else "ok"
             why = "ok"
         r.update(used=True, predicted_ms=predicted, queue_ms=queue_ms, residual_ms=res, z=z,
                  degraded=bad, counters_explain=counters_explain, why=why)
-        for l in links:
-            on_link.setdefault(l, set()).add(pair)
-            if mem["fb_streak"].get(pair, 0) >= fb["confirm_windows"]:
-                bad_on_link.setdefault(l, set()).add(pair)
+        _tally(pair, links, mem, fb, on_link, bad_on_link, healthy_links)
 
-    degraded_links = set()
-    for l, bad in bad_on_link.items():
-        n = len(on_link[l])
-        if len(bad) >= min(fb["min_agreeing_agents"], n) and 2 * len(bad) > n:
-            degraded_links.add(l)
+    degraded_links = attribute(on_link, bad_on_link, healthy_links, fb)
+    mem["fb_degraded"] = sorted(degraded_links)
 
     # raise / decay the feedback uncertainty per link
     for lid in set(mem["fb_u"]) | degraded_links:
@@ -218,3 +215,30 @@ def apply(state, mem, cfg):
         if lid in state["links"]:
             state["links"][lid]["fb_u"] = u
     return state
+
+
+def _tally(pair, links, mem, fb, on_link, bad_on_link, healthy_links):
+    """Count a fresh, used pair on the links of its path: bad (confirmed streak) or healthy."""
+    bad = mem["fb_streak"].get(pair, 0) >= fb["confirm_windows"]
+    healthy = not bad and mem["fb_last"].get(pair) == "ok"
+    for l in links:
+        on_link.setdefault(l, set()).add(pair)
+        if bad:
+            bad_on_link.setdefault(l, set()).add(pair)
+        elif healthy:
+            healthy_links.add(l)
+
+
+def attribute(on_link, bad_on_link, healthy_links, fb):
+    """Links to blame. A link is degraded only if:
+      - at least min_agreeing_agents BAD pairs cross it (absolute: one agent never flips a link),
+      - they are a strict majority of the fresh agents crossing it,
+      - no HEALTHY pair crosses it: a link that carries a pair whose RTT is fine is exonerated,
+        so the blame lands on the links that only the bad pairs share."""
+    out = set()
+    for l, bad in bad_on_link.items():
+        if l in healthy_links:
+            continue
+        if len(bad) >= fb["min_agreeing_agents"] and 2 * len(bad) > len(on_link[l]):
+            out.add(l)
+    return out

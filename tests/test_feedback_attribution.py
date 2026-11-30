@@ -1,4 +1,4 @@
-"""B6 feedback: queue-aware predicted RTT."""
+"""B6 feedback: queue-aware predicted RTT, per-link attribution, absolute agent quorum."""
 import os
 import sys
 
@@ -47,6 +47,19 @@ def test_predicted_rtt_includes_queueing_of_both_directions():
     assert abs(r["predicted_ms"] - (static + r["queue_ms"])) < 1e-6
 
 
+def test_attribute_exonerates_links_of_healthy_pairs():
+    on = {"x": {"p1", "p2"}, "y": {"p1", "p2", "p3"}}
+    bad = {"x": {"p1", "p2"}, "y": {"p1", "p2"}}
+    assert feedback.attribute(on, bad, healthy_links={"y"}, fb=FB) == {"x"}
+    assert feedback.attribute(on, bad, healthy_links=set(), fb=FB) == {"x", "y"}
+
+
+def test_attribute_single_agent_never_flips_a_link():
+    # absolute quorum: even when it is the ONLY agent on the link, one agent is not enough
+    assert feedback.attribute({"x": {"p1"}}, {"x": {"p1"}}, set(), FB) == set()
+    assert feedback.attribute({"x": {"p1", "p2"}}, {"x": {"p1", "p2"}}, set(), dict(FB, min_agreeing_agents=3)) == set()
+
+
 def _run(paths, rtt_of, seconds=60, util_of=None):
     """paths: ip -> switch path of its probe; one report every 5 s per agent."""
     cfg = load_variant("B6")
@@ -60,6 +73,29 @@ def _run(paths, rtt_of, seconds=60, util_of=None):
               "feedback": fbr}
         feedback.apply(st, mem, cfg)
     return st, mem
+
+
+def test_degraded_link_is_only_the_one_the_bad_pairs_share():
+    # h1, h2 on path A see +60 ms; h3, h4 on path B are fine -> only path A links blamed
+    paths = {"10.0.0.1": A, "10.0.0.2": A, "10.0.0.3": B, "10.0.0.4": B}
+    st, mem = _run(paths, lambda ip, t: (12.0 if ip in ("10.0.0.1", "10.0.0.2") else 22.0)
+                   + (60.0 if t >= 30 and ip in ("10.0.0.1", "10.0.0.2") else 0.0))
+    assert set(mem["fb_degraded"]) == {"s1-s2", "s2-s6"}
+    assert st["links"]["s1-s2"]["fb_u"] > 0 and "fb_u" not in st["links"]["s1-s3"]
+
+
+def test_link_shared_with_a_healthy_pair_is_exonerated():
+    # h1, h2 bad on A; h3 healthy also on A -> A is exonerated (majority rule alone would blame it)
+    paths = {"10.0.0.1": A, "10.0.0.2": A, "10.0.0.3": A, "10.0.0.4": B}
+    st, mem = _run(paths, lambda ip, t: 12.0 + (60.0 if t >= 30 and ip in ("10.0.0.1", "10.0.0.2") else 0.0))
+    assert mem["fb_degraded"] == [] and not mem["fb_u"]
+
+
+def test_lying_agent_alone_on_its_path_changes_nothing():
+    # the liar is the ONLY agent on path B: before, min(min_agreeing_agents, n) = 1 let it flip B
+    paths = {"10.0.0.1": B, "10.0.0.2": A, "10.0.0.3": A, "10.0.0.4": A}
+    st, mem = _run(paths, lambda ip, t: 13.0 * (10 if (ip == "10.0.0.1" and t >= 30) else 1))
+    assert not mem["fb_u"] and mem["fb_degraded"] == []
 
 
 def test_queueing_the_counters_explain_is_not_blamed():

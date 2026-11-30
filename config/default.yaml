@@ -143,7 +143,9 @@ feedback:                # B6 (owner: M2): agents = tools/probe_agent.py, logic 
   confirm_windows: 2     # consecutive degraded windows before acting
   counter_util_max: 0.7  # if a path link is above 70 % in the COUNTERS, congestion already
                          # explains the RTT: feedback adds nothing (no double counting)
-  min_agreeing_agents: 2 # agents that must agree on a link (majority of those crossing it)
+  min_agreeing_agents: 2 # BAD agents that must cross a link to blame it (absolute: a single agent
+                         # never flips a link), and they must be a majority of those crossing it;
+                         # a link crossed by a HEALTHY pair is never blamed
   queue_pkt_bytes: 1500  # predicted RTT adds the queueing the counters imply on each path link:
   queue_buffer_pkts: 100 #   u/(1-u) x packet tx time, capped at queue_buffer_pkts packets (the
   queue_u_max: 0.99      #   Mininet max_queue_size); u clipped at queue_u_max
