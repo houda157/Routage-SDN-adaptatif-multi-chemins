@@ -165,7 +165,7 @@ logging:
   log_state_every_cycle: true   # needed for offline replay (tools/replay.py)
 
 experiment:              # used by run.py, not by the controller
-  warmup_s: 20
+  warmup_s: 10
   duration_s: 100
   event_t0_s: 40
   seeds: [1, 2, 3]

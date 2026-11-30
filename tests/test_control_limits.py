@@ -90,3 +90,8 @@ def test_r_hard_modes():
     assert 0.79 < th < 0.95                              # only the top 10 % of links is forbidden
     assert r_hard_threshold({"a": 0.1, "b": 0.2}, pc) == 0.5   # never below the floor
     assert r_hard_threshold({}, pc) == float("inf")
+
+
+def test_experiment_timing():
+    e = load_config()["experiment"]
+    assert e["warmup_s"] == 10 and e["duration_s"] == 100
