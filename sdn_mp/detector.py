@@ -109,6 +109,10 @@ class Detector:
             if self.model is not None and raw >= self.d["lgbm_trigger"]:
                 try:
                     x = [[fv.get(k, 0.0) for k in self.d["features"]]]
+                    names = getattr(self.model, "feature_names_in_", None)
+                    if names is not None:     # fitted on a DataFrame (ml/train.py): same columns
+                        import pandas as pd
+                        x = pd.DataFrame(x, columns=list(self.d["features"]))[list(names)]
                     raw = float(self.model.predict_proba(x)[0][1])
                 except Exception:
                     pass

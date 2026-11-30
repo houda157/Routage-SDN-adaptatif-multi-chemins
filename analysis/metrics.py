@@ -38,7 +38,7 @@ from collections import defaultdict
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import yaml  # noqa: E402
 
-from sdn_mp.logger import read_jsonl  # noqa: E402
+from sdn_mp.logger import read_jsonl, resolve_jsonl  # noqa: E402
 from sdn_mp.topo import Topology      # noqa: E402
 
 NAN = float("nan")
@@ -148,8 +148,8 @@ def controller_metrics(run_dir, meta, cfg, topo, roles):
     tp = fp = fn = tn = 0
     legit_fs = exposed_fs = 0
     path_since, lifetimes = {}, []
-    path = os.path.join(run_dir, "controller.jsonl")
-    if not os.path.exists(path):
+    path = resolve_jsonl(os.path.join(run_dir, "controller.jsonl"))
+    if path is None:
         return {}
     for rec in read_jsonl(path):
         t = rec["t"] - t_start
