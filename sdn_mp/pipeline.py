@@ -129,5 +129,6 @@ class Pipeline:
 
         info.update(scores=scores, link_risk=link_risk, costs=costs, optimizer=opt_kind,
                     control_risk=risk.control_risk(state, self.cfg), quality=quality,
-                    mitigation_vetoes=list(self.mem.get("vetoes", [])) if self.f["mitigation"] else [])
+                    mitigation_vetoes=list(self.mem.get("vetoes", [])) if self.f["mitigation"] else [],
+                    feedback_degraded=list(self.mem.get("fb_degraded", [])) if self.f["feedback"] else [])
         return {"changes": changes, "mitigation": mit, "info": info, "timings": timings}
