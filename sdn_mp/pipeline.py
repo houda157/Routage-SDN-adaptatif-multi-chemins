@@ -85,7 +85,10 @@ class Pipeline:
         timings["feedback"] = time.perf_counter() - t0
 
         t1 = time.perf_counter()
-        scores = self.detector.update(state, quality) if (self.f["risk_in_cost"] or self.f["mitigation"]) else {}
+        # the detector always runs so every cycle logs per-host scores in info.scores (B0-B2
+        # included, observe only); only B3+ (risk_in_cost) and B5+ (mitigation) act on them
+        detector_acts = bool(self.f["risk_in_cost"] or self.f["mitigation"])
+        scores = self.detector.update(state, quality)
         link_risk = risk.link_exposure(state, scores) if self.f["risk_in_cost"] else {}
         self.last_risk = link_risk
         self.last_scores = scores
@@ -127,7 +130,7 @@ class Pipeline:
                 self.detector.reset_cusum(ip)
         timings["mitigation"] = time.perf_counter() - t4
 
-        info.update(scores=scores, link_risk=link_risk, costs=costs, optimizer=opt_kind,
+        info.update(scores=scores, detector_acts=detector_acts, link_risk=link_risk, costs=costs, optimizer=opt_kind,
                     control_risk=risk.control_risk(state, self.cfg), quality=quality,
                     mitigation_vetoes=list(self.mem.get("vetoes", [])) if self.f["mitigation"] else [],
                     feedback_degraded=list(self.mem.get("fb_degraded", [])) if self.f["feedback"] else [])

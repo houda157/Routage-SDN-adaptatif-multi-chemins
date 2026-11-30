@@ -60,6 +60,20 @@ def evaluate(model, X, y, threshold=0.5, calibrator=None):
     return out
 
 
+def environment():
+    """Library versions the model is pickled with: the controller machine must unpickle it with
+    compatible ones (requirements.txt only gives lower bounds)."""
+    import platform
+    from importlib.metadata import PackageNotFoundError, version
+    env = {"python": platform.python_version()}
+    for pkg in ("lightgbm", "scikit-learn", "numpy", "pandas"):
+        try:
+            env[pkg] = version(pkg)
+        except PackageNotFoundError:
+            env[pkg] = None
+    return env
+
+
 def build_model(seed, scale_pos_weight):
     import lightgbm as lgb
     return lgb.LGBMClassifier(n_estimators=200, num_leaves=15, learning_rate=0.05, min_child_samples=20,
@@ -178,7 +192,8 @@ def main():
                             "ece_after": test_cal["ece"] if test_cal else None,
                             "brier_before": test_raw["brier"] if test_raw else None,
                             "brier_after": test_cal["brier"] if test_cal else None},
-            "test_local": test_raw, "test_local_calibrated": test_cal}
+            "test_local": test_raw, "test_local_calibrated": test_cal,
+            "environment": environment()}
     if a.test_public:
         pub = pd.read_csv(a.test_public)
         X, y = pub[FEATURES], pub["label"].values

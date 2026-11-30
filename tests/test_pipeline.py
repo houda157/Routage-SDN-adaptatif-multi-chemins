@@ -213,3 +213,22 @@ def test_scenarios_run_on_t1_and_t2():
     ctx = Fake(T2)
     SCENARIOS["S2"](ctx)
     assert {c[2] for c in ctx.calls if c[0] == "iperf"} == {"srv1", "srv2", "srv3"}
+
+
+def test_scores_logged_every_cycle_observe_only_in_b2():
+    """info.scores holds one entry per source on every cycle, B0-B2 included (observe only):
+    detector_acts is false there and nothing is pinned or mitigated."""
+    for variant, acts in (("B2", False), ("B5", True)):
+        pipe = Pipeline(TOPO, load_variant(variant))
+        for t in range(5):
+            st = {"t": 100.0 + t, "dt": 1.0, "links": links_state(0.1), "control": {},
+                  "flows": {"10.0.0.1>10.0.0.200/6/1/5201": {"src": "10.0.0.1", "dst": "10.0.0.200",
+                                                             "proto": 6, "path": A, "bps": 1e6}},
+                  "sources": {ip: {"pkt_rate": 100.0, "byte_rate": 1e5, "new_flows_rate": 0.0,
+                                   "pkt_per_flow": 50.0, "src_diversity": 2.0, "n_flows": 1}
+                              for ip in ("10.0.0.1", "10.0.0.2")}}
+            dec = pipe.step(st)
+            assert set(dec["info"]["scores"]) == {"10.0.0.1", "10.0.0.2"}
+            assert dec["info"]["detector_acts"] is acts
+            if not acts:
+                assert not dec["mitigation"] and not dec["info"]["link_risk"]
