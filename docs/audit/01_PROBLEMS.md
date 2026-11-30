@@ -34,3 +34,7 @@ Status: `DONE` | `PARTIAL` | `OPEN` | `DEFERRED`. Evidence is a command/output o
 1. **P21 (B6 vs B5 on S11)** → P22 (S4 legit false positive) → P23 (S1 few reroutes) → P14/P15/P16 (feedback model).
 2. P18 (model sanity / PR-AUC=1.0) → P10 (benchmark) → P19.
 3. P8, P9, P11, P12, P13, P17, P24, P25.
+
+
+
+for an llm doen si doe  on other computer not for yours recheck all problems oen by one ..
