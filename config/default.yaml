@@ -60,6 +60,9 @@ cost:                    # c_e = α·d + β·φ(u) + χ·ℓ + λ·ψ(r) + ζ·U
   loss_ref: 0.01         # normalisation of ℓ_e
   psi: square            # ψ(r): linear | square
   r_hard: 0.8            # links above this risk are forbidden for legit classes
+  r_hard_mode: absolute  # absolute: r >= r_hard | percentile: r >= the r_hard_percentile-th
+  r_hard_percentile: 90  #   percentile of the current link risks, and >= r_hard_floor
+  r_hard_floor: 0.5
 
 optimizer:
   type: greedy           # greedy | lp   (ablation)

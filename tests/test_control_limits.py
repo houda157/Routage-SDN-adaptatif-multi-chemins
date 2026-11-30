@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from sdn_mp import optimizer                         # noqa: E402
 from sdn_mp.config import load_config, load_variant  # noqa: E402
-from sdn_mp.pipeline import Pipeline                    # noqa: E402
+from sdn_mp.pipeline import Pipeline, r_hard_threshold  # noqa: E402
 from sdn_mp.topo import Topology                     # noqa: E402
 
 TOPO = Topology("topos/t1.yaml")
@@ -78,3 +78,15 @@ def test_lp_logs_violations_before_and_after_repair():
     assert set(optimizer.LAST_REPAIR) == {"violations_before", "violations_after"}
     assert optimizer.LAST_REPAIR["violations_after"] == 0
     assert not optimizer.violations(out, {k: 3.5e6 for k in flows}, links_state(), cfg["controller"]["rho"])
+
+
+def test_r_hard_modes():
+    c = load_config()["cost"]
+    assert c["r_hard_mode"] == "absolute"                # default unchanged
+    risks = {f"l{i}": r for i, r in enumerate([0.0, 0.1, 0.2, 0.3, 0.6, 0.7, 0.75, 0.78, 0.79, 0.95])}
+    assert r_hard_threshold(risks, c) == 0.8
+    pc = dict(c, r_hard_mode="percentile", r_hard_percentile=90, r_hard_floor=0.5)
+    th = r_hard_threshold(risks, pc)
+    assert 0.79 < th < 0.95                              # only the top 10 % of links is forbidden
+    assert r_hard_threshold({"a": 0.1, "b": 0.2}, pc) == 0.5   # never below the floor
+    assert r_hard_threshold({}, pc) == float("inf")

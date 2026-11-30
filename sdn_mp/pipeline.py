@@ -12,6 +12,22 @@ import time
 from . import cost, detector, feedback, guard, mitigation, optimizer, paths, risk
 
 
+def r_hard_threshold(link_risk, c):
+    """Risk above which a link is forbidden for legit classes. cost.r_hard_mode:
+    absolute (default): cost.r_hard (0.8).
+    percentile: the cost.r_hard_percentile-th percentile of the current link risks, never below
+    cost.r_hard_floor (so a network with only low risks forbids nothing)."""
+    if c.get("r_hard_mode", "absolute") != "percentile":
+        return c["r_hard"]
+    vals = sorted(link_risk.values())
+    if not vals:
+        return float("inf")
+    q = min(max(c.get("r_hard_percentile", 90), 0), 100) / 100.0 * (len(vals) - 1)
+    lo, hi = int(q), min(int(q) + 1, len(vals) - 1)
+    pct = vals[lo] + (vals[hi] - vals[lo]) * (q - lo)
+    return max(pct, c.get("r_hard_floor", 0.5))
+
+
 class Pipeline:
     def __init__(self, topo, cfg):
         self.topo = topo
@@ -59,7 +75,7 @@ class Pipeline:
     def _forbidden(self):
         if not self.f["risk_in_cost"]:
             return ()
-        rh = self.cfg["cost"]["r_hard"]
+        rh = r_hard_threshold(self.last_risk, self.cfg["cost"])
         return tuple(l for l, r in self.last_risk.items() if r >= rh)
 
     def _may_recompute(self, t):
