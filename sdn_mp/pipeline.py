@@ -12,6 +12,22 @@ import time
 from . import cost, detector, feedback, guard, mitigation, optimizer, paths, risk
 
 
+def r_hard_threshold(link_risk, c):
+    """Risk above which a link is forbidden for legit classes. cost.r_hard_mode:
+    absolute (default): cost.r_hard (0.8).
+    percentile: the cost.r_hard_percentile-th percentile of the current link risks, never below
+    cost.r_hard_floor (so a network with only low risks forbids nothing)."""
+    if c.get("r_hard_mode", "absolute") != "percentile":
+        return c["r_hard"]
+    vals = sorted(link_risk.values())
+    if not vals:
+        return float("inf")
+    q = min(max(c.get("r_hard_percentile", 90), 0), 100) / 100.0 * (len(vals) - 1)
+    lo, hi = int(q), min(int(q) + 1, len(vals) - 1)
+    pct = vals[lo] + (vals[hi] - vals[lo]) * (q - lo)
+    return max(pct, c.get("r_hard_floor", 0.5))
+
+
 class Pipeline:
     def __init__(self, topo, cfg):
         self.topo = topo
@@ -59,8 +75,19 @@ class Pipeline:
     def _forbidden(self):
         if not self.f["risk_in_cost"]:
             return ()
-        rh = self.cfg["cost"]["r_hard"]
+        rh = r_hard_threshold(self.last_risk, self.cfg["cost"])
         return tuple(l for l, r in self.last_risk.items() if r >= rh)
+
+    def _may_recompute(self, t):
+        """controller.max_decisions_per_s: at most that many optimizer recomputations per second.
+        Cycles normally come every delta_s, but they bunch up after a stalled cycle (smoke S5 B5:
+        a 17 s cycle, then back-to-back ones); broken-flow reroutes are never rate-limited."""
+        rate = self.cfg["controller"].get("max_decisions_per_s") or 0
+        last = self.mem.get("last_recompute_t")
+        if rate > 0 and last is not None and t - last < 1.0 / rate - 1e-9:
+            return False
+        self.mem["last_recompute_t"] = t
+        return True
 
     # ----- flows broken by a link failure: continuity, all variants -----
     def reroute_broken(self, state):
@@ -99,9 +126,11 @@ class Pipeline:
         self.last_costs = costs
         timings["cost"] = time.perf_counter() - t2
 
-        changes, opt_kind = self.reroute_broken(state), None
+        changes, opt_kind, repair = self.reroute_broken(state), None, None
         t3 = time.perf_counter()
-        if self.f["reoptimize"] and state["flows"]:
+        if self.f["reoptimize"] and state["flows"] and not self._may_recompute(state["t"]):
+            opt_kind = "skipped(rate)"
+        elif self.f["reoptimize"] and state["flows"]:
             g = self.topo.graph(only_up=True)
             k = self.cfg["controller"]["k_paths"]
             forbidden = self._forbidden()
@@ -114,7 +143,9 @@ class Pipeline:
                     cands[key] = [p]       # only its current path: counted as load, never moved
                     continue
                 cands[key] = paths.k_paths(g, p[0], p[-1], k, forbidden) or paths.k_paths(g, p[0], p[-1], k)
+            optimizer.LAST_REPAIR.clear()
             proposed, opt_kind = optimizer.assign(state["flows"], cands, state["links"], link_risk, self.cfg)
+            repair = dict(optimizer.LAST_REPAIR) or None
             moves = guard.filter_moves(proposed, state["flows"], costs, state["t"], self.mem, self.cfg)
             for key in moves:
                 self.mem.setdefault("last_move", {})[key] = state["t"]
@@ -131,6 +162,7 @@ class Pipeline:
         timings["mitigation"] = time.perf_counter() - t4
 
         info.update(scores=scores, detector_acts=detector_acts, link_risk=link_risk, costs=costs, optimizer=opt_kind,
+                    capacity_repair=repair,
                     control_risk=risk.control_risk(state, self.cfg), quality=quality,
                     mitigation_vetoes=list(self.mem.get("vetoes", [])) if self.f["mitigation"] else [],
                     feedback_degraded=list(self.mem.get("fb_degraded", [])) if self.f["feedback"] else [])

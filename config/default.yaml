@@ -15,7 +15,8 @@ controller:
   k_paths: 3             # (S) candidate paths per flow/class K
   rho: 0.85              # (S) capacity margin ρ: usable = ρ·C_e
   stale_after_s: 3.0     # data older than this -> keep current policy
-  max_decisions_per_s: 2 # protects the controller from recomputing too often
+  max_decisions_per_s: 2 # optimizer recomputations per second at most (sdn_mp/pipeline.py);
+                         # 0 = no limit. Broken-flow reroutes are never limited
 
 openflow:
   priority_default: 1    # table-miss / B0 base rules
@@ -59,6 +60,9 @@ cost:                    # c_e = α·d + β·φ(u) + χ·ℓ + λ·ψ(r) + ζ·U
   loss_ref: 0.01         # normalisation of ℓ_e
   psi: square            # ψ(r): linear | square
   r_hard: 0.8            # links above this risk are forbidden for legit classes
+  r_hard_mode: absolute  # absolute: r >= r_hard | percentile: r >= the r_hard_percentile-th
+  r_hard_percentile: 90  #   percentile of the current link risks, and >= r_hard_floor
+  r_hard_floor: 0.5
 
 optimizer:
   type: greedy           # greedy | lp   (ablation)
@@ -161,7 +165,7 @@ logging:
   log_state_every_cycle: true   # needed for offline replay (tools/replay.py)
 
 experiment:              # used by run.py, not by the controller
-  warmup_s: 20
+  warmup_s: 10
   duration_s: 100
   event_t0_s: 40
   seeds: [1, 2, 3]
