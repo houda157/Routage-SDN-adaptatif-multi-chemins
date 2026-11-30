@@ -62,6 +62,17 @@ class Pipeline:
         rh = self.cfg["cost"]["r_hard"]
         return tuple(l for l, r in self.last_risk.items() if r >= rh)
 
+    def _may_recompute(self, t):
+        """controller.max_decisions_per_s: at most that many optimizer recomputations per second.
+        Cycles normally come every delta_s, but they bunch up after a stalled cycle (smoke S5 B5:
+        a 17 s cycle, then back-to-back ones); broken-flow reroutes are never rate-limited."""
+        rate = self.cfg["controller"].get("max_decisions_per_s") or 0
+        last = self.mem.get("last_recompute_t")
+        if rate > 0 and last is not None and t - last < 1.0 / rate - 1e-9:
+            return False
+        self.mem["last_recompute_t"] = t
+        return True
+
     # ----- flows broken by a link failure: continuity, all variants -----
     def reroute_broken(self, state):
         changes = {}
@@ -101,7 +112,9 @@ class Pipeline:
 
         changes, opt_kind = self.reroute_broken(state), None
         t3 = time.perf_counter()
-        if self.f["reoptimize"] and state["flows"]:
+        if self.f["reoptimize"] and state["flows"] and not self._may_recompute(state["t"]):
+            opt_kind = "skipped(rate)"
+        elif self.f["reoptimize"] and state["flows"]:
             g = self.topo.graph(only_up=True)
             k = self.cfg["controller"]["k_paths"]
             forbidden = self._forbidden()

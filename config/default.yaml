@@ -15,7 +15,8 @@ controller:
   k_paths: 3             # (S) candidate paths per flow/class K
   rho: 0.85              # (S) capacity margin ρ: usable = ρ·C_e
   stale_after_s: 3.0     # data older than this -> keep current policy
-  max_decisions_per_s: 2 # protects the controller from recomputing too often
+  max_decisions_per_s: 2 # optimizer recomputations per second at most (sdn_mp/pipeline.py);
+                         # 0 = no limit. Broken-flow reroutes are never limited
 
 openflow:
   priority_default: 1    # table-miss / B0 base rules
