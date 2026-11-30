@@ -144,6 +144,9 @@ feedback:                # B6 (owner: M2): agents = tools/probe_agent.py, logic 
   counter_util_max: 0.7  # if a path link is above 70 % in the COUNTERS, congestion already
                          # explains the RTT: feedback adds nothing (no double counting)
   min_agreeing_agents: 2 # agents that must agree on a link (majority of those crossing it)
+  queue_pkt_bytes: 1500  # predicted RTT adds the queueing the counters imply on each path link:
+  queue_buffer_pkts: 100 #   u/(1-u) x packet tx time, capped at queue_buffer_pkts packets (the
+  queue_u_max: 0.99      #   Mininet max_queue_size); u clipped at queue_u_max
   min_rtt_ratio: 0.5     # RTT below half the propagation delay = implausible report
   max_rtt_ms: 2000       # RTT above this = implausible report
   u_step: 0.5            # fb_u added per degraded cycle (U_e = max(1 - q_e, fb_u))

@@ -7,8 +7,10 @@ $SDN_FEEDBACK_DIR/<host>.jsonl. Each cycle, apply():
   2. drops what is stale (older than agent_timeout_s) or implausible (RTT below what the
      link delays allow, above max_rtt_ms, loss outside [0, 1]),
   3. compares the observed RTT (feedback.rtt_stat: p50 by default, p95 kept as an option)
-     with the RTT the controller PREDICTS for that pair's
-     current path (2 x sum of link delays + host links): residual = observed - predicted,
+     with the RTT the controller PREDICTS for that pair's current path:
+     2 x sum of link delays + host links + the queueing delay the counters imply on every
+     link of the path, both directions (queue_delay_ms: u/(1-u) x packet transmission time,
+     u clipped at queue_u_max, capped at the buffer drain time): residual = observed - predicted,
   4. robust z-score of the residual against the pair's own history (median / MAD),
   5. when z > mad_z_threshold for confirm_windows windows AND the counters do NOT already
      explain it (every link of the path under counter_util_max) AND the agents agree
@@ -73,6 +75,51 @@ def _plinks(p):
     return [link_id(p[i], p[i + 1]) for i in range(len(p) - 1)]
 
 
+def queue_delay_ms(cap_mbps, util, fb):
+    """Mean queueing delay the counters imply on one directed link (M/M/1 waiting time):
+    u / (1 - u) x the transmission time of one packet, u clipped below queue_u_max, capped at
+    the time to drain a full buffer (queue_buffer_pkts packets, max_queue_size in Mininet)."""
+    cap = float(cap_mbps or 0.0)
+    if cap <= 0:
+        return 0.0
+    tx_ms = fb.get("queue_pkt_bytes", 1500) * 8 / (cap * 1e6) * 1000.0
+    u = min(max(float(util or 0.0), 0.0), fb.get("queue_u_max", 0.99))
+    return min(u / (1.0 - u) * tx_ms, fb.get("queue_buffer_pkts", 100) * tx_ms)
+
+
+def _record_util(state, mem, fb):
+    """Keep each link's utilisation over the last report window: an agent's RTT p50 covers
+    window_s seconds, the counters of the current cycle only the last one (after-run S1 B4:
+    p50 125 ms in a window at u 0.8-0.86 while the cycle that read it saw u 0.47)."""
+    hist = mem.setdefault("fb_util", {})
+    keep = fb.get("window_s", 5) + fb["agent_timeout_s"]
+    for lid, l in state["links"].items():
+        h = hist.setdefault(lid, [])
+        h.append((state["t"], float(l.get("util") or 0.0)))
+        while h and h[0][0] < state["t"] - keep:
+            h.pop(0)
+
+
+def window_util(state, mem, fb, lid, t_end):
+    """Highest utilisation of link lid seen during the report window ending at t_end (plus the
+    cycle that follows it), or the current one when nothing was recorded in that window."""
+    t_start = t_end - fb.get("window_s", 5)
+    vals = [u for t, u in mem.get("fb_util", {}).get(lid, []) if t_start < t <= t_end + state.get("dt", 1.0)]
+    return max(vals) if vals else float(state["links"][lid].get("util") or 0.0)
+
+
+def path_queue_ms(state, mem, fb, links, t_end):
+    """Queueing over the probe's round trip: forward links and their reverse direction."""
+    total = 0.0
+    for l in links:
+        u, v = l.split("-", 1)
+        for lid in (l, link_id(v, u)):
+            if lid in state["links"]:
+                total += queue_delay_ms(state["links"][lid].get("cap_mbps"),
+                                        window_util(state, mem, fb, lid, t_end), fb)
+    return total
+
+
 def apply(state, mem, cfg):
     fb = cfg["feedback"]
     if "fb_reader" not in mem:
@@ -82,6 +129,7 @@ def apply(state, mem, cfg):
         mem["fb_u"] = {}          # link -> uncertainty raised by feedback
         mem["fb_seen"] = {}       # pair -> t of the last record used
     now = state["t"]
+    _record_util(state, mem, fb)
     if not state.get("feedback"):
         recs = mem["fb_reader"].poll()
         state["feedback"] = {f"{r['src']}>{r['dst']}": dict(r) for r in recs.values()}
@@ -109,7 +157,9 @@ def apply(state, mem, cfg):
         if any(l not in state["links"] for l in links):
             r["why"] = "unknown link"
             continue
-        predicted = 2 * sum(state["links"][l]["delay_ms"] for l in links) + host_ms
+        t_rep = r.get("t", now)
+        queue_ms = path_queue_ms(state, mem, fb, links, t_rep)
+        predicted = 2 * sum(state["links"][l]["delay_ms"] for l in links) + host_ms + queue_ms
         if rtt < fb["min_rtt_ratio"] * predicted or rtt > fb["max_rtt_ms"] or not 0.0 <= (loss or 0.0) <= 1.0:
             r["why"] = "implausible"
             continue
@@ -129,7 +179,7 @@ def apply(state, mem, cfg):
             med = statistics.median(hist)
             mad = statistics.median([abs(h - med) for h in hist])
             z = (res - med) / (1.4826 * mad + fb["mad_floor_ms"])
-        counters_explain = max(state["links"][l]["util"] for l in links) >= fb["counter_util_max"]
+        counters_explain = max(window_util(state, mem, fb, l, t_rep) for l in links) >= fb["counter_util_max"]
         if counters_explain:
             # congestion in the counters explains the RTT: this window neither confirms nor
             # clears (streak and history unchanged). Resetting the streak here broke the
@@ -143,8 +193,8 @@ def apply(state, mem, cfg):
                 del hist[:-fb["history"]]
             mem["fb_streak"][pair] = mem["fb_streak"].get(pair, 0) + 1 if bad else 0
             why = "ok"
-        r.update(used=True, predicted_ms=predicted, residual_ms=res, z=z, degraded=bad,
-                 counters_explain=counters_explain, why=why)
+        r.update(used=True, predicted_ms=predicted, queue_ms=queue_ms, residual_ms=res, z=z,
+                 degraded=bad, counters_explain=counters_explain, why=why)
         for l in links:
             on_link.setdefault(l, set()).add(pair)
             if mem["fb_streak"].get(pair, 0) >= fb["confirm_windows"]:
