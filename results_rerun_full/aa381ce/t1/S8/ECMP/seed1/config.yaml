@@ -1,0 +1,122 @@
+controller:
+  variant: ECMP
+  delta_s: 1.0
+  k_paths: 3
+  rho: 0.85
+  stale_after_s: 3.0
+  max_decisions_per_s: 2
+openflow:
+  priority_default: 1
+  priority_path: 10
+  priority_mitigation: 100
+  idle_timeout_s: 10
+  hard_timeout_s: 0
+  flow_match: 5tuple
+  verify_install: true
+demand:
+  enabled: true
+  congested_util: 0.9
+  settle_s: 3.0
+  peak_half_life_s: 20.0
+topology:
+  file: topos/t1.yaml
+features:
+  routing: ecmp
+  reoptimize: false
+  risk_in_cost: false
+  guard: false
+  mitigation: false
+  feedback: false
+cost:
+  phi: phi3
+  phi2_eps: 0.01
+  phi3_u0: 0.7
+  phi3_k: 5.0
+  alpha_delay: 1.0
+  beta_congestion: 2.0
+  chi_loss: 1.0
+  lambda_risk: 3.0
+  zeta_uncertainty: 0.5
+  delay_ref_ms: 20
+  loss_ref: 0.01
+  psi: square
+  r_hard: 0.8
+optimizer:
+  type: greedy
+  greedy_max_swaps: 10
+  lp_every_n_cycles: 5
+  lp_time_limit_s: 0.5
+  lp_cost_weight: 0.01
+  unserved_penalty_w: 10.0
+guard:
+  hysteresis_rel: 0.15
+  hold_time_s: 10
+  kappa1_per_mbit: 0.1
+  kappa2_per_flowmod: 0.05
+  max_reroutes_per_cycle: 3
+detector:
+  type: ewma
+  features:
+  - pkt_rate
+  - byte_rate
+  - new_flows_rate
+  - pkt_per_flow
+  - src_diversity
+  zscore_warmup_s: 20
+  z_alert: 4.0
+  min_rel_spread: 0.3
+  min_abs_spread:
+    new_flows_rate: 5.0
+    pkt_rate: 20.0
+    byte_rate: 20000.0
+    pkt_per_flow: 20.0
+    src_diversity: 2.0
+  ewma_tau_up_s: 2.0
+  ewma_tau_down_s: 15.0
+  alert_threshold: 0.6
+  release_threshold: 0.3
+  confirm_windows: 3
+  cusum_nu: 2.0
+  cusum_h: 5.0
+  gating_q_min: 0.5
+  lgbm_model: ml/model.pkl
+  lgbm_trigger: 0.4
+control_risk:
+  packet_in_rate_thresh: 200
+  new_flows_rate_thresh: 100
+security:
+  pin_suspect_flows: true
+mitigation:
+  act_score: 0.9
+  meter_rate_kbps: 1000
+  drop_after_s: 10
+  release_after_s: 30
+feedback:
+  probe_interval_s: 0.5
+  window_s: 5
+  agent_timeout_s: 12
+  mad_z_threshold: 3.5
+  mad_floor_ms: 1.0
+  loss_threshold: 0.1
+  min_history: 3
+  history: 30
+  confirm_windows: 2
+  counter_util_max: 0.7
+  min_agreeing_agents: 2
+  min_rtt_ratio: 0.5
+  max_rtt_ms: 2000
+  u_step: 0.5
+  u_decay: 0.05
+logging:
+  results_dir: results
+  log_every_cycle: true
+  psutil_period_s: 1.0
+  log_state_every_cycle: true
+experiment:
+  warmup_s: 20
+  duration_s: 100
+  event_t0_s: 40
+  seeds:
+  - 1
+  - 2
+  - 3
