@@ -22,7 +22,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from sdn_mp.logger import read_jsonl  # noqa: E402
+from sdn_mp.logger import read_jsonl, resolve_jsonl  # noqa: E402
 
 ATTACKER_HOSTS = ("a1", "a2")
 
@@ -50,8 +50,8 @@ def goodput_mbps(run_dir, meta):
 
 def controller_counts(run_dir):
     c = defaultdict(int)
-    path = os.path.join(run_dir, "controller.jsonl")
-    if os.path.exists(path):
+    path = resolve_jsonl(os.path.join(run_dir, "controller.jsonl"))
+    if path is not None:
         for rec in read_jsonl(path):
             c[rec["type"]] += 1
     return c

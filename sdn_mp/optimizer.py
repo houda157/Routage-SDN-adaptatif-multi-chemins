@@ -6,8 +6,9 @@ greedy(): study section 15, "heuristique temps reel": biggest flows first, each 
 lp():     study sections 12 and 16: fractional path LP (PuLP + CBC), min-max utilisation
           relative to rho*C_e plus a small path-cost term, then rounded to ONE path per
           flow (indivisible version, what OpenFlow per-flow rules can install) and repaired
-          so no link exceeds rho*C_e when a candidate allows it. Same inputs/outputs and
-          same cost function as greedy(), so the ablation greedy vs LP is fair.
+          (repair_capacity): while a link carries more than rho*C_e, the smallest flow on it
+          moves to its next candidate path. Same inputs/outputs and same cost function as
+          greedy(), so the ablation greedy vs LP is fair.
 
 Inputs
   flows:      {key: flow dict from STATE (needs "bps", "path")}
@@ -90,6 +91,55 @@ def greedy(flows, candidates, links, link_risk, cfg):
 
 
 _LP = {"cycle": 0, "last": {}}     # LP runs every lp_every_n_cycles; in between, keep its plan
+LAST_REPAIR = {}                   # capacity violations before / after the last LP repair (logged)
+
+
+def link_loads(assign, demand):
+    load = {}
+    for k, p in assign.items():
+        for l in _plinks(p):
+            load[l] = load.get(l, 0.0) + demand[k]
+    return load
+
+
+def violations(assign, demand, links, rho):
+    """Links whose assigned load exceeds the usable capacity rho*C_e."""
+    load = link_loads(assign, demand)
+    return {l: v for l, v in load.items() if l in links and v > rho * links[l]["cap_mbps"] * 1e6 + 1e-6}
+
+
+def repair_capacity(assign, candidates, demand, links, rho, max_moves=None):
+    """After rounding: while a link is over rho*C_e, move the SMALLEST flow on it that still has
+    an untried candidate to its next candidate path (candidate order = K-shortest order).
+    Each flow tries each candidate at most once, so the loop ends. Returns (assign, before, after)
+    with the number of violated links before and after the repair."""
+    out = dict(assign)
+    before = len(violations(out, demand, links, rho))
+    tried = {k: {tuple(p)} for k, p in out.items()}
+    max_moves = max_moves if max_moves is not None else sum(len(c) for c in candidates.values())
+    for _ in range(max_moves):
+        viol = violations(out, demand, links, rho)
+        if not viol:
+            break
+        moved = False
+        for l in sorted(viol, key=lambda e: -(viol[e] / (links[e]["cap_mbps"] * 1e6))):
+            on = sorted((k for k, p in out.items() if l in _plinks(p)), key=lambda k: (demand[k], k))
+            for k in on:
+                nxt = [p for p in candidates.get(k, []) if tuple(p) not in tried[k]]
+                if not nxt:
+                    continue
+                cur = candidates[k].index(out[k]) if out[k] in candidates[k] else -1
+                after_cur = [p for p in nxt if candidates[k].index(p) > cur]
+                new = (after_cur or nxt)[0]
+                tried[k].add(tuple(new))
+                out[k] = new
+                moved = True
+                break
+            if moved:
+                break
+        if not moved:
+            break
+    return out, before, len(violations(out, demand, links, rho))
 
 
 def _path_cost_now(path, links, link_risk, cfg):
@@ -149,6 +199,9 @@ def lp(flows, candidates, links, link_risk, cfg):
         out[k] = candidates[k][pick]
         for l in _plinks(out[k]):
             load[l] = load.get(l, 0.0) + b[k]
+    out, before, after = repair_capacity(out, {k: candidates[k] for k in keys}, b, links, rho)
+    LAST_REPAIR.clear()
+    LAST_REPAIR.update(violations_before=before, violations_after=after)
     return out
 
 

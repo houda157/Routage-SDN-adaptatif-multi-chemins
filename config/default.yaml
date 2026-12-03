@@ -15,7 +15,8 @@ controller:
   k_paths: 3             # (S) candidate paths per flow/class K
   rho: 0.85              # (S) capacity margin ρ: usable = ρ·C_e
   stale_after_s: 3.0     # data older than this -> keep current policy
-  max_decisions_per_s: 2 # protects the controller from recomputing too often
+  max_decisions_per_s: 2 # optimizer recomputations per second at most (sdn_mp/pipeline.py);
+                         # 0 = no limit. Broken-flow reroutes are never limited
 
 openflow:
   priority_default: 1    # table-miss / B0 base rules
@@ -59,6 +60,9 @@ cost:                    # c_e = α·d + β·φ(u) + χ·ℓ + λ·ψ(r) + ζ·U
   loss_ref: 0.01         # normalisation of ℓ_e
   psi: square            # ψ(r): linear | square
   r_hard: 0.8            # links above this risk are forbidden for legit classes
+  r_hard_mode: absolute  # absolute: r >= r_hard | percentile: r >= the r_hard_percentile-th
+  r_hard_percentile: 90  #   percentile of the current link risks, and >= r_hard_floor
+  r_hard_floor: 0.5
 
 optimizer:
   type: greedy           # greedy | lp   (ablation)
@@ -71,6 +75,8 @@ optimizer:
 guard:                   # B4: stability
   hysteresis_rel: 0.15   # (S) move a flow only if new cost is ≥15 % lower
   hold_time_s: 10        # T_hold: min time a flow stays on its path
+  min_return_s: 30       # a flow moved less than this ago never goes back to the path it left
+                         # (S1 B6 ping-pong: moved away at util ~0.82, back at ~0.43)
   kappa1_per_mbit: 0.1   # switch cost per Mbit/s moved
   kappa2_per_flowmod: 0.05   # switch cost per rule change
   max_reroutes_per_cycle: 3
@@ -79,6 +85,7 @@ detector:                # B3
   type: ewma             # ewma | lgbm  (ablation)
   features: [pkt_rate, byte_rate, new_flows_rate, pkt_per_flow, src_diversity]
   zscore_warmup_s: 20    # learn "normal" during warm-up
+  zscore_warmup_skip_s: 10.0  # warm-up clock starts at the first flow; skip the TCP ramp first
   z_alert: 4.0           # z-score that maps to raw score 1.0
   min_rel_spread: 0.3    # "normal" spread is at least 30 % of the median: TCP rates
                          # fluctuate, a tiny warm-up spread would flag legit hosts
@@ -93,7 +100,8 @@ detector:                # B3
   alert_threshold: 0.6   # score above -> suspect
   release_threshold: 0.3 # score below -> back to normal (hysteresis)
   confirm_windows: 3     # consecutive windows before acting
-  cusum_nu: 0.5
+  cusum_nu: 2.0          # = z_alert/2 (CUSUM detects a 4-sigma shift). 0.5 summed ordinary legit
+                         # TCP swings (z~1.5) into CONFIRMED in the smoke test (S3, S4)
   cusum_h: 5.0
   gating_q_min: 0.5      # below this data quality: observe only, no action
   lgbm_model: ml/model.pkl
@@ -111,11 +119,25 @@ mitigation:              # B5
   act_score: 0.9         # only high-confidence sources are limited
   meter_rate_kbps: 1000  # rate limit before full drop
   drop_after_s: 10       # still suspect after this -> drop
-  release_after_s: 30    # remove gradually when evidence disappears
+  release_after_s: 15    # remove gradually when evidence disappears. Was 30: runs measure
+                         # 100 s and with tau_down = 15 s a 30 s calm streak was never reached
+                         # (after-run S3 B5: longest calm streak 18 s, nothing ever released)
+  protect_services: true # never limit/block a service: role "server" in the topology, or the
+                         # destination of flows from >= service_min_clients distinct sources
+                         # (after-run S3 B5: the server was dropped, its replies grew with the crowd)
+  service_min_clients: 3
+  two_way_veto: true     # never limit/block a source whose traffic is answered: reverse-flow
+                         # packets / forward packets >= two_way_min_ratio (TCP + ACKs ~0.5;
+                         # hping3 UDP floods S4/S5 ~0: their ICMP errors are not a reverse flow)
+  two_way_min_ratio: 0.25
+  two_way_window_s: 5    # packets summed over this sliding window (counter restarts after a
+                         # reroute zero one direction for a cycle)
 
 feedback:                # B6 (owner: M2): agents = tools/probe_agent.py, logic = sdn_mp/feedback.py
   probe_interval_s: 0.5  # one ping every 0.5 s per agent
   window_s: 5            # an agent reports RTT p50/p95 and loss every 5 s
+  rtt_stat: p50          # RTT statistic compared with the prediction: p50 | p95. p95 is
+                         # inflated by iperf queueing (S11: 48-137 ms of noise), p50 is not
   agent_timeout_s: 12    # older report -> ignored, never acted on (2 windows + margin)
   mad_z_threshold: 3.5   # robust z-score of (observed - predicted RTT) for "degraded path"
   mad_floor_ms: 1.0      # MAD floor: a perfectly stable RTT does not make z explode
@@ -125,7 +147,12 @@ feedback:                # B6 (owner: M2): agents = tools/probe_agent.py, logic 
   confirm_windows: 2     # consecutive degraded windows before acting
   counter_util_max: 0.7  # if a path link is above 70 % in the COUNTERS, congestion already
                          # explains the RTT: feedback adds nothing (no double counting)
-  min_agreeing_agents: 2 # agents that must agree on a link (majority of those crossing it)
+  min_agreeing_agents: 2 # BAD agents that must cross a link to blame it (absolute: a single agent
+                         # never flips a link), and they must be a majority of those crossing it;
+                         # a link crossed by a HEALTHY pair is never blamed
+  queue_pkt_bytes: 1500  # predicted RTT adds the queueing the counters imply on each path link:
+  queue_buffer_pkts: 100 #   u/(1-u) x packet tx time, capped at queue_buffer_pkts packets (the
+  queue_u_max: 0.99      #   Mininet max_queue_size); u clipped at queue_u_max
   min_rtt_ratio: 0.5     # RTT below half the propagation delay = implausible report
   max_rtt_ms: 2000       # RTT above this = implausible report
   u_step: 0.5            # fb_u added per degraded cycle (U_e = max(1 - q_e, fb_u))
@@ -138,7 +165,7 @@ logging:
   log_state_every_cycle: true   # needed for offline replay (tools/replay.py)
 
 experiment:              # used by run.py, not by the controller
-  warmup_s: 20
+  warmup_s: 10
   duration_s: 100
   event_t0_s: 40
   seeds: [1, 2, 3]

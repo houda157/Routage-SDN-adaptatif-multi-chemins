@@ -1,0 +1,12 @@
+OK   t1 S1 B6  SUMMARY  cycles=84  new flows=32  reroutes: optimizer=21 link_down=42  meter=0 drop=0 release=0  errors=0
+OK   t1 S2 B2-LP  SUMMARY  cycles=83  new flows=68  reroutes: optimizer=247 link_down=43  meter=0 drop=0 release=0  errors=0
+OK   t1 S3 B5  SUMMARY  cycles=78  new flows=110  reroutes: optimizer=21 link_down=57  meter=5 drop=1 release=0  errors=5
+OK   t1 S4 B5  SUMMARY  cycles=83  new flows=48  reroutes: optimizer=33 link_down=51  meter=2 drop=2 release=0  errors=0
+OK   t1 S5 B5  SUMMARY  cycles=50  new flows=2891  reroutes: optimizer=22 link_down=14  meter=0 drop=0 release=0  errors=495
+OK   t1 S6 B4  SUMMARY  cycles=84  new flows=45  reroutes: optimizer=29 link_down=51  meter=0 drop=0 release=0  errors=0
+OK   t1 S7 B4  SUMMARY  cycles=119  new flows=60  reroutes: optimizer=29 link_down=0  meter=0 drop=0 release=0  errors=0
+OK   t1 S8 B4  SUMMARY  cycles=84  new flows=32  reroutes: optimizer=18 link_down=38  meter=0 drop=0 release=0  errors=0
+OK   t1 S9 B4  SUMMARY  cycles=75  new flows=128  reroutes: optimizer=34 link_down=146  meter=0 drop=0 release=0  errors=6
+OK   t1 S10 B6  SUMMARY  cycles=84  new flows=32  reroutes: optimizer=22 link_down=40  meter=0 drop=0 release=0  errors=0
+OK   t1 S11 B6  SUMMARY  cycles=84  new flows=32  reroutes: optimizer=17 link_down=36  meter=0 drop=0 release=0  errors=0
+OK   t3 S12 B6  SUMMARY  cycles=62  new flows=140  reroutes: optimizer=87 link_down=110  meter=1 drop=1 release=0  errors=0

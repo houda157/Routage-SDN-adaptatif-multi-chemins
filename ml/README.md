@@ -36,3 +36,23 @@ model, not to train it. Report both numbers: in-domain (S7 holdout) and out-of-d
 Copy `ml/model.pkl` to the Linux machine (same path), then
 `sudo ./venv/bin/python run.py --scenario S4 --variant B5-LGBM --seed 1`.
 Without `ml/model.pkl`, B5-LGBM behaves exactly like B5: check that the file is there.
+
+## 5. Public inference API + calibration
+
+Use one entry point so the controller, the offline tools and the tests apply the **same** feature
+order and probability calibration (`ml/inference.py`):
+
+```bash
+python -c "
+from ml.inference import Predictor
+p = Predictor.load('ml/model.pkl', 'ml/calibration.pkl')
+p.predict_score([{'pkt_rate':1000,'byte_rate':9e6,'new_flows_rate':80,'pkt_per_flow':3,'src_diversity':1}])
+"
+```
+
+- `ml/train.py --calibration none|isotonic|platt|auto` writes `ml/calibration.pkl` next to the model.
+- `none` (default): the raw LightGBM score is already well calibrated here (S7 ECE 0.009); isotonic/
+  Platt *increase* the S7 ECE (~0.04), so identity is shipped.
+- `auto` / `isotonic` / `platt` are available; `auto` keeps a method only if it lowers the
+  grouped-CV ECE by ≥10 %, otherwise falls back to identity.
+

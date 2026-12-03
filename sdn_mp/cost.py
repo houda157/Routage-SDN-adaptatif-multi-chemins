@@ -14,7 +14,9 @@ def phi(u, c):
         eps = c["phi2_eps"]
         return -math.log(1.0 - min(u, 1.0 - eps))
     if kind == "phi3":
-        return math.exp(c["phi3_k"] * max(0.0, u - c["phi3_u0"])) - 1.0
+        # exponent clamped: a counter glitch (huge u) raised OverflowError and the whole cycle
+        # failed (after-run S3: 5x "math range error"). exp(50) is already "never use this link".
+        return math.exp(min(50.0, c["phi3_k"] * max(0.0, u - c["phi3_u0"]))) - 1.0
     raise ValueError(f"unknown phi {kind}")
 
 

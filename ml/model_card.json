@@ -1,0 +1,93 @@
+{
+  "features": [
+    "pkt_rate",
+    "byte_rate",
+    "new_flows_rate",
+    "pkt_per_flow",
+    "src_diversity"
+  ],
+  "dropped_features": [],
+  "split": "runs",
+  "holdout": "0.125 of runs, seed 0",
+  "train_runs": 178,
+  "test_runs": 26,
+  "test_runs_attack": 6,
+  "train_runs_attack": 45,
+  "test_run_ids": [
+    "t1|S10|B6|3",
+    "t1|S11|B5|3",
+    "t1|S1|B2|2",
+    "t1|S1|B6|3",
+    "t1|S2|B0|2",
+    "t1|S2|B2|3",
+    "t1|S2|B4|2",
+    "t1|S2|ECMP|3",
+    "t1|S3|B2|3",
+    "t1|S3|B5|2",
+    "t1|S4|B3|2",
+    "t1|S4|B4|1",
+    "t1|S4|B5-LGBM|2",
+    "t1|S4|B6|1",
+    "t1|S5|B3|2",
+    "t1|S6|B5-LGBM|1",
+    "t1|S6|B5-LGBM|3",
+    "t1|S7|B3|1",
+    "t1|S8|B6|1",
+    "t1|S9|ECMP|1",
+    "t1|S9|ECMP|2",
+    "t2|S1|ECMP|3",
+    "t2|S8|B5|1",
+    "t2|S8|ECMP|1",
+    "t3|S12|B0|1",
+    "t3|S12|B6|3"
+  ],
+  "train_rows": 123401,
+  "train_positives": 4313,
+  "train_s": 0.22,
+  "model_kb": 339.7,
+  "importance": {
+    "pkt_rate": 1252,
+    "byte_rate": 713,
+    "new_flows_rate": 494,
+    "pkt_per_flow": 152,
+    "src_diversity": 189
+  },
+  "calibration": {
+    "method": "none",
+    "path": "calibration.pkl",
+    "fit_rows": 0,
+    "ece_before": 0.0014824495865104364,
+    "ece_after": 0.0014824617755973867,
+    "brier_before": 0.0015111296813195133,
+    "brier_after": 0.0015111296813350163
+  },
+  "test_local": {
+    "rows": 17057,
+    "positives": 646,
+    "precision": 0.9613095238095238,
+    "recall": 1.0,
+    "fpr": 0.0015843032112607398,
+    "brier": 0.0015111296813195133,
+    "ece": 0.0014824495865104364,
+    "inference_us_per_row": 0.32,
+    "pr_auc": 0.9896606099863959
+  },
+  "test_local_calibrated": {
+    "rows": 17057,
+    "positives": 646,
+    "precision": 0.9613095238095238,
+    "recall": 1.0,
+    "fpr": 0.0015843032112607398,
+    "brier": 0.0015111296813350163,
+    "ece": 0.0014824617755973867,
+    "inference_us_per_row": 0.51,
+    "pr_auc": 0.9896606099863958
+  },
+  "environment": {
+    "python": "3.12.3",
+    "lightgbm": "4.7.0",
+    "scikit-learn": "1.9.1",
+    "numpy": "2.5.5",
+    "pandas": "3.1.1"
+  }
+}

@@ -97,7 +97,7 @@ class SdnMultipath(BaseApp):
         now = now or time.time()
         return {k: {"src": f["src"], "dst": f["dst"], "proto": f["proto"], "sport": f["sport"],
                     "dport": f["dport"], "path": f["path"], "age": now - f["since"],
-                    "last_move": f["last_move"]} for k, f in self.flows.items()}
+                    "last_move": f["last_move"]} for k, f in list(self.flows.items())}
 
     # ================= switch connection =================
     @set_ev_cls(ofp_event.EventOFPSwitchFeatures, CONFIG_DISPATCHER)
@@ -344,10 +344,12 @@ class SdnMultipath(BaseApp):
     def _rule_count(self):
         """Rules the controller has installed: per-flow path rules + mitigation rules
         (+ 5 base rules per switch). Flow-table size is a cost of per-flow routing (H6, S5)."""
-        return sum(len(f["path"]) for f in self.flows.values()) + len(self.meters) + 5 * len(self.dps)
+        return sum(len(f["path"]) for f in list(self.flows.values())) + len(self.meters) + 5 * len(self.dps)
 
     # ================= one control cycle =================
     def _cycle(self):
+        # OS-Ken 5 runs handlers on native threads: everything this monitor thread iterates
+        # that a handler may grow (flows, barriers, new_flows) is iterated over a list() copy
         t = time.time()
         c0 = time.perf_counter()
         state = self.telemetry.build_state(t, self._flows_meta(t))
@@ -355,7 +357,7 @@ class SdnMultipath(BaseApp):
         for k, job in list(self.barriers.items()):        # switch gone: forget its barriers
             if t - job["t0"] > 5.0:
                 self.barriers.pop(k, None)
-                if not any(j is job for j in self.barriers.values()):
+                if not any(j is job for j in list(self.barriers.values())):
                     self.log.write("error", msg="install not confirmed after 5 s", flow=job["flow"])
         dec = self.pipeline.step(state)
         for key, new in dec["changes"].items():
