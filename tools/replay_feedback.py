@@ -6,8 +6,8 @@ feedback/<host>.jsonl (the latest report of each agent written before that cycle
 which never read the agents, can be replayed too. Only feedback.apply() runs: no detector, no
 optimizer. Open loop, like tools/replay.py: the paths are the ones of the recorded variant.
 
-    python tools/replay_feedback.py results_after_run/t1/S11
-    python tools/replay_feedback.py results_after_run/t1/S11/B6/seed1 --verbose
+    python tools/replay_feedback.py results/t1/S11
+    python tools/replay_feedback.py results/t1/S11/B6/seed1 --verbose
 
 Prints, per run, the number of cycles where at least one link is marked degraded and the
 number of cycles per degraded link.

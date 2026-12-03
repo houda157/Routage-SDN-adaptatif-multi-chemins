@@ -3,11 +3,11 @@
 # LP capacity repair, detector scores logged every cycle, warm-up 10 s.
 #   sudo ./tools/rerun_full.sh           # log: results_rerun_full/<commit>/rerun_full.log
 #   ./tools/rerun_full.sh --list         # print the plan, the run count and the time, start nothing
-# The plan is EXACTLY the set of runs of the corrected campaign (results_after_run/t1, t2, t3:
+# The plan is EXACTLY the set of runs in results/ (results/t1, t2, t3:
 # every <topo>/<scenario>/<variant>/seed<n> with a DONE flag; smoke/, pre_freeze/ and manual/ are
 # not part of it), minus B0 and ECMP, which are copied instead. Nothing else is run.
 # Writes ONLY to results_rerun_full/<commit>/ and figures_rerun_full/<commit>/ (<commit> = short
-# hash of HEAD, so runs of different code never mix). results_after_run/ is only READ.
+# hash of HEAD, so runs of different code never mix). results/ is only READ.
 # Resumable like run_all.sh: run.py skips a run whose DONE flag exists.
 # Steps:
 #   0. copy (not move) the campaign's B0 and ECMP runs: neither variant uses any changed module
@@ -25,7 +25,7 @@ PY="${PY:-./venv/bin/python}"
 COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo nogit)"
 OUT="results_rerun_full/$COMMIT"
 FIG="figures_rerun_full/$COMMIT"
-SRC=results_after_run
+SRC=results
 LIST=0
 [[ "${1:-}" == "--list" ]] && LIST=1
 

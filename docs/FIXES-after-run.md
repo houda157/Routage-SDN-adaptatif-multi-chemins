@@ -1,3 +1,5 @@
+Note: the intermediate result folders mentioned below were removed from main; `results/` and `figures/` now hold the final campaign (code aa381ce).
+
 # Fixes after the 28-29/11 campaign (`results_after_run/`)
 
 Branch `fixes-after-run`, made from `after-run`. `main`, `after-run`, `results_after_run/` and
