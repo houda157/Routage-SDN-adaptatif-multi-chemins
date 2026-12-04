@@ -1,0 +1,6 @@
+#!/bin/bash
+cd '/mnt/c/Users/HP/rx project/rx-split-d160'
+set -e
+python3 -m py_compile sdn_mp/feedback.py sdn_mp/pipeline.py sdn_mp/learned_rtt.py tools/train_learned_rtt.py
+python3 tools/train_learned_rtt.py --results results_rerun_full/aa381ce/t1 --out models/learned_rtt.joblib \
+  --train S1 S2 S4 --test S4 S10 S11

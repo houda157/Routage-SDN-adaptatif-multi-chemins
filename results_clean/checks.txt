@@ -1,0 +1,24 @@
+##### seed4
+CHECK PASS  S1 B6 no legit flagged       flagged={}
+CHECK PASS  S1 B6 few reroutes           0.0/min
+CHECK PASS  S2 goodput B2>ECMP>B0        B0=9.59  ECMP=19.29  B2=26.42 Mbit/s
+CHECK PASS  S4 B5 attackers metered      {'10.0.0.101': ['confirmed', 'drop', 'meter', 'release', 'suspect'], '10.0.0.102': ['confirmed', 'drop', 'meter', 'release', 'suspect']}
+CHECK PASS  S4 B5 no legit flagged       flagged={}
+CHECK PASS  S11 B5 flows leave s2-s6     share before=0.73 after=0.67  (reference, no feedback)
+CHECK FAIL  S11 B6 flows leave s2-s6     share before=0.66 after=0.53
+##### seed5
+CHECK PASS  S1 B6 no legit flagged       flagged={}
+CHECK FAIL  S1 B6 few reroutes           10.8/min
+CHECK PASS  S2 goodput B2>ECMP>B0        B0=9.65  ECMP=20.05  B2=27.38 Mbit/s
+CHECK PASS  S4 B5 attackers metered      {'10.0.0.101': ['confirmed', 'drop', 'meter', 'release', 'suspect'], '10.0.0.102': ['confirmed', 'drop', 'meter', 'release', 'suspect']}
+CHECK PASS  S4 B5 no legit flagged       flagged={}
+CHECK PASS  S11 B5 flows leave s2-s6     share before=0.61 after=0.35  (reference, no feedback)
+CHECK FAIL  S11 B6 flows leave s2-s6     share before=0.65 after=0.47
+##### seed6
+CHECK PASS  S1 B6 no legit flagged       flagged={}
+CHECK PASS  S1 B6 few reroutes           9.0/min
+CHECK PASS  S2 goodput B2>ECMP>B0        B0=9.65  ECMP=21.09  B2=26.33 Mbit/s
+CHECK PASS  S4 B5 attackers metered      {'10.0.0.101': ['confirmed', 'drop', 'meter', 'release', 'suspect'], '10.0.0.102': ['confirmed', 'drop', 'meter', 'release', 'suspect']}
+CHECK PASS  S4 B5 no legit flagged       flagged={}
+CHECK PASS  S11 B5 flows leave s2-s6     share before=0.64 after=0.62  (reference, no feedback)
+CHECK PASS  S11 B6 flows leave s2-s6     share before=0.74 after=0.45

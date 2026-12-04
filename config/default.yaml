@@ -155,6 +155,12 @@ feedback:                # B6 (owner: M2): agents = tools/probe_agent.py, logic 
   queue_u_max: 0.99      #   Mininet max_queue_size); u clipped at queue_u_max
   min_rtt_ratio: 0.5     # RTT below half the propagation delay = implausible report
   max_rtt_ms: 2000       # RTT above this = implausible report
+  legacy_logic: false    # A/B only: reproduce old p95/static-predictor/min(n) feedback logic
+  predictor: analytic    # analytic (M/M/1 from counters) | learned (RTT ~ f(util,bps,hops,jitter,loss))
+  learned_model: models/learned_rtt.joblib  # trained by tools/train_learned_rtt.py
+  learned_z: 3.0         # robust-z threshold on the learned residual
+  learned_floor_ms: 20.0 # learned residual must also exceed this floor (ms)
+  learned_confirm_windows: 3  # consecutive windows before acting (learned mode)
   u_step: 0.5            # fb_u added per degraded cycle (U_e = max(1 - q_e, fb_u))
   u_decay: 0.05          # fb_u removed per healthy cycle (slow, like tau_down)
 

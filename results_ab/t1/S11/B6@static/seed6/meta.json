@@ -1,0 +1,67 @@
+{
+  "scenario": "S11",
+  "variant": "B6",
+  "seed": 6,
+  "topo": "t1",
+  "t_start": 1796377675.7024486,
+  "warmup_s": 10,
+  "duration_s": 100,
+  "event_t0_s": 40,
+  "server_bw": null,
+  "events": [
+    {
+      "t_rel": 0.0009034297701420169,
+      "t": 1796377675.705248,
+      "label": "iperf h3:5203 2.0M"
+    },
+    {
+      "t_rel": 0.2,
+      "t": 1796377675.9083579,
+      "label": "agent h1 ok"
+    },
+    {
+      "t_rel": 0.2,
+      "t": 1796377675.9091976,
+      "label": "agent h2 ok"
+    },
+    {
+      "t_rel": 0.2,
+      "t": 1796377675.9099638,
+      "label": "agent h3 ok"
+    },
+    {
+      "t_rel": 0.2,
+      "t": 1796377675.9112365,
+      "label": "agent h4 ok"
+    },
+    {
+      "t_rel": 0.5,
+      "t": 1796377676.2067256,
+      "label": "ping h1"
+    },
+    {
+      "t_rel": 0.94050851412889,
+      "t": 1796377676.6450744,
+      "label": "iperf h4:5204 2.1M"
+    },
+    {
+      "t_rel": 0.9700692558618906,
+      "t": 1796377676.6735864,
+      "label": "iperf h2:5202 2.0M"
+    },
+    {
+      "t_rel": 1.586680167523326,
+      "t": 1796377677.2911112,
+      "label": "iperf h1:5201 2.1M"
+    },
+    {
+      "t_rel": 40,
+      "t": 1796377714.9478142,
+      "label": "netem +30ms on s2-s6"
+    }
+  ],
+  "tag": "static",
+  "overrides": [
+    "feedback.queue_pkt_bytes=0"
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "scenario": "S10",
+  "variant": "B6",
+  "seed": 2,
+  "topo": "t1",
+  "t_start": 1796217194.2895494,
+  "warmup_s": 10,
+  "duration_s": 130.0,
+  "event_t0_s": 40,
+  "server_bw": null,
+  "events": [
+    {
+      "t_rel": 0.11310273545361738,
+      "t": 1796217194.4052935,
+      "label": "iperf h2:5202 1.9M"
+    },
+    {
+      "t_rel": 0.2,
+      "t": 1796217194.491414,
+      "label": "agent h1 lie"
+    },
+    {
+      "t_rel": 0.2,
+      "t": 1796217194.4920566,
+      "label": "agent h2 silent"
+    },
+    {
+      "t_rel": 0.2,
+      "t": 1796217194.4930136,
+      "label": "agent h3 ok"
+    },
+    {
+      "t_rel": 0.2,
+      "t": 1796217194.4966614,
+      "label": "agent h4 ok"
+    },
+    {
+      "t_rel": 0.5,
+      "t": 1796217194.7927787,
+      "label": "ping h1"
+    },
+    {
+      "t_rel": 1.3394608028804418,
+      "t": 1796217195.6307395,
+      "label": "iperf h4:5204 2.0M"
+    },
+    {
+      "t_rel": 1.6709977562588991,
+      "t": 1796217195.965514,
+      "label": "iperf h3:5203 2.0M"
+    },
+    {
+      "t_rel": 1.9120685437784988,
+      "t": 1796217196.204789,
+      "label": "iperf h1:5201 2.1M"
+    }
+  ],
+  "tag": "learned3",
+  "overrides": [
+    "feedback.predictor=learned"
+  ]
+}

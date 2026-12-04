@@ -1,0 +1,16 @@
+controller listening on 6653
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/launch.py", line 48, in <module>
+    main()
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/launch.py", line 42, in main
+    hub.joinall(services)
+  File "/usr/local/lib/python3.12/dist-packages/os_ken/lib/hub.py", line 215, in joinall
+    thread.join()
+  File "/usr/lib/python3.12/threading.py", line 1147, in join
+    self._wait_for_tstate_lock()
+  File "/usr/lib/python3.12/threading.py", line 1167, in _wait_for_tstate_lock
+    if lock.acquire(block, timeout):
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyboardInterrupt

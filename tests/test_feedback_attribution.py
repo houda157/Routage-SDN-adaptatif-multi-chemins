@@ -60,6 +60,12 @@ def test_attribute_single_agent_never_flips_a_link():
     assert feedback.attribute({"x": {"p1", "p2"}}, {"x": {"p1", "p2"}}, set(), dict(FB, min_agreeing_agents=3)) == set()
 
 
+def test_legacy_logic_restores_single_agent_quorum():
+    # old min(min_agreeing_agents, n): one agent alone on a link was enough
+    assert feedback.attribute({"x": {"p1"}}, {"x": {"p1"}}, set(),
+                              dict(FB, legacy_logic=True)) == {"x"}
+
+
 def _run(paths, rtt_of, seconds=60, util_of=None):
     """paths: ip -> switch path of its probe; one report every 5 s per agent."""
     cfg = load_variant("B6")

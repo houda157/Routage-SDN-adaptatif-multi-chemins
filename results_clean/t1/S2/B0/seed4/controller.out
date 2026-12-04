@@ -1,0 +1,205 @@
+controller listening on 6653
+SdnMultipath: Exception occurred during handler processing. Backtrace from offending handler [port_status] servicing event [EventOFPPortStatus] follows.
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.12/dist-packages/os_ken/base/app_manager.py", line 289, in _event_loop
+    handler(ev)
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/app.py", line 272, in port_status
+    for key, new in self.pipeline.reroute_broken({"flows": self._flows_meta()}).items():
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/pipeline.py", line 99, in reroute_broken
+    new = self.new_flow_path(key, p[0], p[-1], state)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/pipeline.py", line 51, in new_flow_path
+    return paths.shortest_by_delay(g, src_sw, dst_sw)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/paths.py", line 10, in shortest_by_delay
+    return nx.shortest_path(g, s, d, weight="delay_ms")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<class 'networkx.utils.decorators.argmap'> compilation 8", line 3, in argmap_shortest_path_5
+    import gzip
+            ^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/utils/backends.py", line 551, in _call_if_no_backends_installed
+    return self.orig_func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/algorithms/shortest_paths/generic.py", line 175, in shortest_path
+    _, paths = nx.bidirectional_dijkstra(G, source, target, weight)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<class 'networkx.utils.decorators.argmap'> compilation 12", line 3, in argmap_bidirectional_dijkstra_9
+    import gzip
+            ^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/utils/backends.py", line 551, in _call_if_no_backends_installed
+    return self.orig_func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/algorithms/shortest_paths/weighted.py", line 2459, in bidirectional_dijkstra
+    raise nx.NetworkXNoPath(f"No path between {source} and {target}.")
+networkx.exception.NetworkXNoPath: No path between s1 and s6.
+SdnMultipath: Exception occurred during handler processing. Backtrace from offending handler [port_status] servicing event [EventOFPPortStatus] follows.
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.12/dist-packages/os_ken/base/app_manager.py", line 289, in _event_loop
+    handler(ev)
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/app.py", line 272, in port_status
+    for key, new in self.pipeline.reroute_broken({"flows": self._flows_meta()}).items():
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/pipeline.py", line 99, in reroute_broken
+    new = self.new_flow_path(key, p[0], p[-1], state)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/pipeline.py", line 51, in new_flow_path
+    return paths.shortest_by_delay(g, src_sw, dst_sw)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/paths.py", line 10, in shortest_by_delay
+    return nx.shortest_path(g, s, d, weight="delay_ms")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<class 'networkx.utils.decorators.argmap'> compilation 8", line 3, in argmap_shortest_path_5
+    import gzip
+            ^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/utils/backends.py", line 551, in _call_if_no_backends_installed
+    return self.orig_func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/algorithms/shortest_paths/generic.py", line 175, in shortest_path
+    _, paths = nx.bidirectional_dijkstra(G, source, target, weight)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<class 'networkx.utils.decorators.argmap'> compilation 12", line 3, in argmap_bidirectional_dijkstra_9
+    import gzip
+            ^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/utils/backends.py", line 551, in _call_if_no_backends_installed
+    return self.orig_func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/algorithms/shortest_paths/weighted.py", line 2459, in bidirectional_dijkstra
+    raise nx.NetworkXNoPath(f"No path between {source} and {target}.")
+networkx.exception.NetworkXNoPath: No path between s1 and s6.
+SdnMultipath: Exception occurred during handler processing. Backtrace from offending handler [port_status] servicing event [EventOFPPortStatus] follows.
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.12/dist-packages/os_ken/base/app_manager.py", line 289, in _event_loop
+    handler(ev)
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/app.py", line 272, in port_status
+    for key, new in self.pipeline.reroute_broken({"flows": self._flows_meta()}).items():
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/pipeline.py", line 99, in reroute_broken
+    new = self.new_flow_path(key, p[0], p[-1], state)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/pipeline.py", line 51, in new_flow_path
+    return paths.shortest_by_delay(g, src_sw, dst_sw)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/paths.py", line 10, in shortest_by_delay
+    return nx.shortest_path(g, s, d, weight="delay_ms")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<class 'networkx.utils.decorators.argmap'> compilation 8", line 3, in argmap_shortest_path_5
+    import gzip
+            ^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/utils/backends.py", line 551, in _call_if_no_backends_installed
+    return self.orig_func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/algorithms/shortest_paths/generic.py", line 175, in shortest_path
+    _, paths = nx.bidirectional_dijkstra(G, source, target, weight)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<class 'networkx.utils.decorators.argmap'> compilation 12", line 3, in argmap_bidirectional_dijkstra_9
+    import gzip
+            ^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/utils/backends.py", line 551, in _call_if_no_backends_installed
+    return self.orig_func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/algorithms/shortest_paths/weighted.py", line 2459, in bidirectional_dijkstra
+    raise nx.NetworkXNoPath(f"No path between {source} and {target}.")
+networkx.exception.NetworkXNoPath: No path between s1 and s6.
+SdnMultipath: Exception occurred during handler processing. Backtrace from offending handler [port_status] servicing event [EventOFPPortStatus] follows.
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.12/dist-packages/os_ken/base/app_manager.py", line 289, in _event_loop
+    handler(ev)
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/app.py", line 272, in port_status
+    for key, new in self.pipeline.reroute_broken({"flows": self._flows_meta()}).items():
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/pipeline.py", line 99, in reroute_broken
+    new = self.new_flow_path(key, p[0], p[-1], state)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/pipeline.py", line 51, in new_flow_path
+    return paths.shortest_by_delay(g, src_sw, dst_sw)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/paths.py", line 10, in shortest_by_delay
+    return nx.shortest_path(g, s, d, weight="delay_ms")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<class 'networkx.utils.decorators.argmap'> compilation 8", line 3, in argmap_shortest_path_5
+    import gzip
+            ^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/utils/backends.py", line 551, in _call_if_no_backends_installed
+    return self.orig_func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/algorithms/shortest_paths/generic.py", line 175, in shortest_path
+    _, paths = nx.bidirectional_dijkstra(G, source, target, weight)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<class 'networkx.utils.decorators.argmap'> compilation 12", line 3, in argmap_bidirectional_dijkstra_9
+    import gzip
+            ^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/utils/backends.py", line 551, in _call_if_no_backends_installed
+    return self.orig_func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/algorithms/shortest_paths/weighted.py", line 2459, in bidirectional_dijkstra
+    raise nx.NetworkXNoPath(f"No path between {source} and {target}.")
+networkx.exception.NetworkXNoPath: No path between s1 and s6.
+SdnMultipath: Exception occurred during handler processing. Backtrace from offending handler [port_status] servicing event [EventOFPPortStatus] follows.
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.12/dist-packages/os_ken/base/app_manager.py", line 289, in _event_loop
+    handler(ev)
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/app.py", line 272, in port_status
+    for key, new in self.pipeline.reroute_broken({"flows": self._flows_meta()}).items():
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/pipeline.py", line 99, in reroute_broken
+    new = self.new_flow_path(key, p[0], p[-1], state)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/pipeline.py", line 51, in new_flow_path
+    return paths.shortest_by_delay(g, src_sw, dst_sw)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/paths.py", line 10, in shortest_by_delay
+    return nx.shortest_path(g, s, d, weight="delay_ms")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<class 'networkx.utils.decorators.argmap'> compilation 8", line 3, in argmap_shortest_path_5
+    import gzip
+            ^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/utils/backends.py", line 551, in _call_if_no_backends_installed
+    return self.orig_func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/algorithms/shortest_paths/generic.py", line 175, in shortest_path
+    _, paths = nx.bidirectional_dijkstra(G, source, target, weight)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<class 'networkx.utils.decorators.argmap'> compilation 12", line 3, in argmap_bidirectional_dijkstra_9
+    import gzip
+            ^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/utils/backends.py", line 551, in _call_if_no_backends_installed
+    return self.orig_func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/algorithms/shortest_paths/weighted.py", line 2459, in bidirectional_dijkstra
+    raise nx.NetworkXNoPath(f"No path between {source} and {target}.")
+networkx.exception.NetworkXNoPath: No path between s1 and s6.
+SdnMultipath: Exception occurred during handler processing. Backtrace from offending handler [port_status] servicing event [EventOFPPortStatus] follows.
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.12/dist-packages/os_ken/base/app_manager.py", line 289, in _event_loop
+    handler(ev)
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/app.py", line 272, in port_status
+    for key, new in self.pipeline.reroute_broken({"flows": self._flows_meta()}).items():
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/pipeline.py", line 99, in reroute_broken
+    new = self.new_flow_path(key, p[0], p[-1], state)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/pipeline.py", line 51, in new_flow_path
+    return paths.shortest_by_delay(g, src_sw, dst_sw)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/mnt/c/Users/HP/rx project/rx-split-d160/sdn_mp/paths.py", line 10, in shortest_by_delay
+    return nx.shortest_path(g, s, d, weight="delay_ms")
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<class 'networkx.utils.decorators.argmap'> compilation 8", line 3, in argmap_shortest_path_5
+    import gzip
+            ^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/utils/backends.py", line 551, in _call_if_no_backends_installed
+    return self.orig_func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/algorithms/shortest_paths/generic.py", line 175, in shortest_path
+    _, paths = nx.bidirectional_dijkstra(G, source, target, weight)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<class 'networkx.utils.decorators.argmap'> compilation 12", line 3, in argmap_bidirectional_dijkstra_9
+    import gzip
+            ^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/utils/backends.py", line 551, in _call_if_no_backends_installed
+    return self.orig_func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/dist-packages/networkx/algorithms/shortest_paths/weighted.py", line 2459, in bidirectional_dijkstra
+    raise nx.NetworkXNoPath(f"No path between {source} and {target}.")
+networkx.exception.NetworkXNoPath: No path between s1 and s6.

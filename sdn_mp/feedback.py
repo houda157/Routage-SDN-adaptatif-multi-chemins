@@ -122,8 +122,13 @@ def path_queue_ms(state, mem, fb, links, t_end):
     return total
 
 
-def apply(state, mem, cfg):
-    fb = cfg["feedback"]
+def apply(state, mem, cfg, scores=None):
+    fb = dict(cfg["feedback"])
+    legacy = bool(fb.get("legacy_logic", False))
+    learned = (not legacy) and fb.get("predictor", "analytic") == "learned"
+    # S4 guard: during a confirmed attack the RTT inflation is attack congestion, not a
+    # link fault; feedback observes only (like the counter gate) so it never blames a link.
+    attack_active = bool(scores) and any(s.get("confirmed") for s in scores.values())
     if "fb_reader" not in mem:
         mem["fb_reader"] = Reader(os.environ.get("SDN_FEEDBACK_DIR"))
         mem["fb_hist"] = {}       # pair -> list of residuals
@@ -131,6 +136,20 @@ def apply(state, mem, cfg):
         mem["fb_u"] = {}          # link -> uncertainty raised by feedback
         mem["fb_seen"] = {}       # pair -> t of the last record used
         mem["fb_last"] = {}       # pair -> "ok" | "bad" | "counters": its last judged window
+        mem["fb_model"] = None
+    if learned:
+        if mem.get("fb_model") is None:
+            try:
+                from .learned_rtt import load_model
+                mem["fb_model"] = load_model(fb.get("learned_model", "models/learned_rtt.joblib"))
+            except Exception as exc:  # surfaced in controller.out, never silent
+                print(f"[feedback] learned model unavailable ({exc!r}); using analytic")
+                mem["fb_model"] = None
+        if mem["fb_model"] is None:
+            learned = False
+        else:
+            fb["confirm_windows"] = fb.get("learned_confirm_windows", 3)
+            fb["mad_z_threshold"] = fb.get("learned_z", 3.0)
     now = state["t"]
     _record_util(state, mem, fb)
     if not state.get("feedback"):
@@ -150,9 +169,13 @@ def apply(state, mem, cfg):
         path = _path_of(state, src, dst)
         # p50, not p95: iperf queueing inflates p95 (after-run S11: residual 48-137 ms of noise
         # before the fault) while the median jumped 12 -> 80 ms on the +30 ms netem fault.
-        rtt = r.get(f"rtt_{fb.get('rtt_stat', 'p50')}_ms")
-        if rtt is None:
+        # legacy_logic reproduces the old p95/static-predictor behaviour for A/B runs.
+        if legacy:
             rtt = r.get("rtt_p95_ms")
+        else:
+            rtt = r.get(f"rtt_{fb.get('rtt_stat', 'p50')}_ms")
+            if rtt is None:
+                rtt = r.get("rtt_p95_ms")
         loss = r.get("loss")
         if not path or len(path) < 2 or rtt is None:
             r["why"] = "no path or no RTT"
@@ -162,8 +185,30 @@ def apply(state, mem, cfg):
             r["why"] = "unknown link"
             continue
         t_rep = r.get("t", now)
-        queue_ms = path_queue_ms(state, mem, fb, links, t_rep)
-        predicted = 2 * sum(state["links"][l]["delay_ms"] for l in links) + host_ms + queue_ms
+        base_ms = 2 * sum(state["links"][l]["delay_ms"] for l in links) + host_ms
+        if legacy:
+            queue_ms = 0.0
+            predicted = base_ms
+        elif learned:
+            dlinks = []
+            for l in links:
+                u_, v_ = l.split("-", 1)
+                dlinks += [l, link_id(v_, u_)]
+            utils, bps = [], []
+            for lid in dlinks:
+                lk = state["links"].get(lid)
+                if lk is None:
+                    continue
+                utils.append(window_util(state, mem, fb, lid, t_rep))
+                bps.append(float(lk.get("bps") or 0.0) / 1e6)
+            from .learned_rtt import feature_vector
+            feats = feature_vector(utils, bps, len(links),
+                                   float(r.get("rtt_p95_ms", rtt) or rtt) - rtt, loss)
+            predicted = float(mem["fb_model"].predict([feats])[0])
+            queue_ms = predicted - base_ms
+        else:
+            queue_ms = path_queue_ms(state, mem, fb, links, t_rep)
+            predicted = base_ms + queue_ms
         if rtt < fb["min_rtt_ratio"] * predicted or rtt > fb["max_rtt_ms"] or not 0.0 <= (loss or 0.0) <= 1.0:
             r["why"] = "implausible"
             continue
@@ -180,16 +225,27 @@ def apply(state, mem, cfg):
             med = statistics.median(hist)
             mad = statistics.median([abs(h - med) for h in hist])
             z = (res - med) / (1.4826 * mad + fb["mad_floor_ms"])
-        counters_explain = max(window_util(state, mem, fb, l, t_rep) for l in links) >= fb["counter_util_max"]
+        if legacy:
+            counters_explain = max(state["links"][l]["util"] for l in links) >= fb["counter_util_max"]
+        else:
+            counters_explain = ((not learned and max(
+                window_util(state, mem, fb, l, t_rep) for l in links) >= fb["counter_util_max"])
+                or (learned and attack_active))
         if counters_explain:
             # congestion in the counters explains the RTT: this window neither confirms nor
             # clears (streak and history unchanged). Resetting the streak here broke the
             # 2-window confirmation of a real fault (after-run S11 B6: max streak 1).
             bad = False
             why = "counters explain"
+            if legacy:
+                mem["fb_streak"][pair] = 0
             mem["fb_last"][pair] = "counters"
         else:
-            bad = z > fb["mad_z_threshold"] or (loss or 0.0) > fb["loss_threshold"]
+            if learned:
+                bad = ((z > fb["mad_z_threshold"] and res >= fb.get("learned_floor_ms", 20.0))
+                       or (loss or 0.0) > fb["loss_threshold"])
+            else:
+                bad = z > fb["mad_z_threshold"] or (loss or 0.0) > fb["loss_threshold"]
             if not bad:
                 hist.append(res)
                 del hist[:-fb["history"]]
@@ -239,6 +295,8 @@ def attribute(on_link, bad_on_link, healthy_links, fb):
     for l, bad in bad_on_link.items():
         if l in healthy_links:
             continue
-        if len(bad) >= fb["min_agreeing_agents"] and 2 * len(bad) > len(on_link[l]):
+        need = (min(fb["min_agreeing_agents"], len(on_link[l]))
+                if fb.get("legacy_logic") else fb["min_agreeing_agents"])
+        if len(bad) >= need and 2 * len(bad) > len(on_link[l]):
             out.add(l)
     return out

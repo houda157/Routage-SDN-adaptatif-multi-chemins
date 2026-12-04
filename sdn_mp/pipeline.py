@@ -107,7 +107,7 @@ class Pipeline:
         t0 = time.perf_counter()
 
         if self.f["feedback"]:
-            state = feedback.apply(state, self.mem, self.cfg)
+            state = feedback.apply(state, self.mem, self.cfg, scores=self.last_scores)
         quality = min((l["q"] for l in state["links"].values() if l["up"]), default=1.0)
         timings["feedback"] = time.perf_counter() - t0
 
